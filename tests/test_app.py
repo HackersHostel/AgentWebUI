@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import json
 import re
 import sys
@@ -339,6 +340,15 @@ async def test_the_model_can_change_between_turns(settings_for, client_for, monk
     assert "".join(e["text"] for e in got if e["type"] == "delta") == "You said: two [sonnet]"
     assert (await client.post(f"/api/chats/{chat['id']}/config", json={"id": "model", "value": "gpt"})).status == 422
     assert (await client.post(f"/api/chats/{chat['id']}/config", json={"id": "nope", "value": "x"})).status == 422
+
+
+async def test_a_new_agent_chat_starts_in_the_configured_mode(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "echo")
+    base = settings_for()
+    client = await client_for(replace(base, agents=(replace(base.agents[0], mode="edit FILES"),)))
+    chat = await _agent_chat(client)
+    got = await events(await client.post(f"/api/chats/{chat['id']}/messages", json={"text": "one"}))
+    assert next(e for e in got if e["type"] == "modes")["modes"]["current"] == "code"
 
 
 async def test_changing_the_model_replaces_the_options_that_depend_on_it(settings_for, client_for, monkeypatch):
