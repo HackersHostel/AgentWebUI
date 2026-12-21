@@ -3,7 +3,8 @@
 Models:  PROVIDER_<ID>_URL, PROVIDER_<ID>_KEY, PROVIDER_<ID>_MODELS (comma list; else asked from <url>/models),
          PROVIDER_<ID>_NAME, PROVIDER_<ID>_LOCAL (true or false: whether its models are local, in place of the check)
 Agents:  AGENT_<ID>_COMMAND (an ACP agent's command line), AGENT_<ID>_NAME, AGENT_<ID>_CWD, AGENT_<ID>_MODEL,
-         AGENT_<ID>_MODELS (comma list; the only models the page offers for that agent)
+         AGENT_<ID>_MODELS (comma list; the only models the page offers for that agent),
+         AGENT_<ID>_PROVIDER (optional provider switcher command; see provider_switch.py)
 Files:   FILES_ROOTS (folders the file manager may open and agents may work in; else WORKSPACE_DIR and agent folders)
 A value may name another variable as ${NAME}, so keys can stay in the shell environment.
 """
@@ -43,6 +44,7 @@ class Agent:
     cwd: str
     model: str = ""  # the model a new chat starts on when the browser has no choice saved
     models: tuple[str, ...] = ()  # when set, the only models the page offers, whatever the agent lists
+    provider_command: tuple[str, ...] = ()  # optional `state` / `switch <id>` helper; empty: no switcher
 
 
 @dataclass(frozen=True)
@@ -146,8 +148,10 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
             if not command:
                 raise ConfigError(f"AGENT_{ident.upper()}_COMMAND is missing")
             models = tuple(m.strip() for m in values.get("MODELS", "").split(",") if m.strip())
+            provider_command = tuple(shlex.split(values.get("PROVIDER", "")))
             agents.append(Agent(ident, values.get("NAME") or ident, command,
-                                os.path.expanduser(values.get("CWD") or workspace), values.get("MODEL", ""), models))
+                                os.path.expanduser(values.get("CWD") or workspace), values.get("MODEL", ""), models,
+                                provider_command))
 
     try:
         port = int(env.get("PORT", "3000"))

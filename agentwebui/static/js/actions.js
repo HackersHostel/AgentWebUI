@@ -355,6 +355,24 @@ export async function loadAgentOptions(agentId, refresh = false) {
   return options;
 }
 
+export async function switchAgentProvider(agentId, providerId) {
+  const result = await api(`/api/agents/${agentId}/provider`, { method: 'POST', body: { provider: providerId } });
+  local.set(`agentConfig:${agentId}`, null);
+  await loadConfig();
+  try { await loadAgentOptions(agentId, true); } catch { /* the model menu retries when opened */ }
+  const { chat } = store.get();
+  if (chat?.kind === 'agent' && chat.target === agentId) {
+    const cwd = chat.cwd;
+    if (cwd) store.set({ draftCwd: cwd });
+    newChat(`agent:${agentId}`, { temporary: !!chat.temporary, project: chat.project_id || null });
+    toast('Provider switched. A new chat is ready.');
+  } else {
+    const name = result?.provider?.providers?.find((p) => p.id === providerId)?.name || providerId;
+    toast(`Provider switched to ${name}.`);
+  }
+  return result;
+}
+
 export async function switchModel(chatId, target) {
   try {
     const updated = await api(`/api/chats/${chatId}`, { method: 'PATCH', body: { target } });

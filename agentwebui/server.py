@@ -21,7 +21,8 @@ from aiohttp import web
 
 from . import __version__, workspace
 from .acp import AgentError, AgentProcess, Agents, Session, choices_of, restrict_models
-from .config import Settings, is_loopback
+from .config import Agent, Settings, is_loopback
+from .provider_switch import ProviderSwitchError, read_provider_state, switch_provider
 from .providers import ProviderError, Providers
 from .store import Store
 from .turns import Turn
@@ -93,6 +94,7 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/logout", logout),
         web.get("/api/config", config),
         web.get("/api/agents/{id}/options", agent_options),
+        web.post("/api/agents/{id}/provider", switch_agent_provider),
         web.get("/api/chats", list_chats),
         web.post("/api/chats", create_chat),
         web.get("/api/chats/{id}", get_chat),
@@ -388,12 +390,17 @@ async def config(request: web.Request) -> web.Response:
     store = request.app[STORE]
     if request.query.get("refresh"):
         request.app[PROVIDERS].forget()
+    agent_rows = []
+    for a in settings.agents:
+        agent_rows.append({
+            "id": a.id, "name": a.name, "cwd": a.cwd, "command": " ".join(a.command), "model": a.model,
+            "running": agents.get(a.id).running, "options": store.agent_options(a.id),
+            "provider": await _agent_provider(a),
+        })
     return web.json_response({
         "models": await request.app[PROVIDERS].models(),
         "providers": await request.app[PROVIDERS].summary(),
-        "agents": [{"id": a.id, "name": a.name, "cwd": a.cwd, "command": " ".join(a.command), "model": a.model,
-                    "running": agents.get(a.id).running, "options": store.agent_options(a.id)}
-                   for a in settings.agents],
+        "agents": agent_rows,
         "workspace": settings.workspace,
         "roots": workspace.roots(settings),
         "user_name": settings.user_name,
@@ -408,6 +415,16 @@ async def config(request: web.Request) -> web.Response:
         "lock_folder": settings.lock_folder,
         "version": __version__,
     })
+
+
+async def _agent_provider(agent: Agent) -> dict[str, Any] | None:
+    if not agent.provider_command:
+        return None
+    try:
+        return await read_provider_state(agent)
+    except ProviderSwitchError as exc:
+        log.warning("provider state for agent %s: %s", agent.id, exc)
+        return {"current": None, "providers": [], "error": str(exc)}
 
 
 async def agent_options(request: web.Request) -> web.Response:
@@ -429,6 +446,41 @@ async def agent_options(request: web.Request) -> web.Response:
     options = session.config or []
     store.set_agent_options(agent.id, options)
     return web.json_response({"options": options})
+
+
+async def switch_agent_provider(request: web.Request) -> web.Response:
+    """Switch the provider for new sessions, then drop the old agent and its cached model list."""
+    settings = request.app[SETTINGS]
+    agent = settings.agent(request.match_info["id"])
+    if agent is None:
+        return _error(404, "no such agent")
+    if not agent.provider_command:
+        return _error(409, "this agent has no provider switcher configured")
+    body = await _body(request)
+    provider_id = body.get("provider")
+    if not isinstance(provider_id, str) or not provider_id.strip() or len(provider_id) > 80:
+        return _error(422, "provider must name one of the agent's providers")
+    provider_id = provider_id.strip()
+    process = request.app[AGENTS].get(agent.id)
+    assert process is not None
+    async with process.lock:
+        if process.busy:
+            return _error(409, "stop the running reply before switching provider")
+        try:
+            before = await read_provider_state(agent)
+        except ProviderSwitchError as exc:
+            return _error(502, str(exc))
+        if provider_id not in {option["id"] for option in before["providers"]}:
+            return _error(422, "unknown provider")
+        if provider_id != before["current"]:
+            try:
+                await switch_provider(agent, provider_id)
+            except ProviderSwitchError as exc:
+                return _error(502, str(exc))
+            await process.stop()
+            request.app[STORE].clear_agent_options(agent.id)
+            request.app[TEMP].clear_agent_options(agent.id)
+    return web.json_response({"provider": await _agent_provider(agent)})
 
 
 def _live(app: web.Application, chat: dict[str, Any]) -> dict[str, Any]:

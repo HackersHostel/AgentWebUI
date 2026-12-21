@@ -3,7 +3,10 @@ import { html, useState, useRef, useEffect, useLayoutEffect, store, useStore, cx
 import { Icon } from './icons.js';
 import { Logo, targetLogo, agentLogo, modelLogo } from './logos.js';
 import { Menu, MenuItem, MenuHead, MenuSep, useToggle } from './ui.js';
-import { send, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, upload, optionChoices, choiceName } from './actions.js';
+import {
+  send, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, switchAgentProvider,
+  upload, optionChoices, choiceName,
+} from './actions.js';
 import { Attachments } from './messages.js';
 import { useDictation, canDictate } from './voice.js';
 
@@ -198,9 +201,13 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
   const config = useStore((s) => s.config);
   const modeMenu = useToggle();
   const modelMenu = useToggle();
+  const providerMenu = useToggle();
   const [probing, setProbing] = useState(false);
+  const [switchingProvider, setSwitchingProvider] = useState(false);
   const agent = config?.agents.find((a) => a.id === info.agent?.id);
   const options = agentOptions(chat, live, agent, draft);
+  const provider = agent?.provider;
+  const currentProvider = provider?.providers.find((p) => p.id === provider.current);
   const modes = live?.modes || chat?.agent?.modes;
   const current = modes?.available.find((m) => m.id === modes.current);
   const folder = chat ? chat.cwd : cwd;
@@ -227,11 +234,24 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
     if (chat) setConfig(chat.id, option, value);
     else onDraft?.({ ...(draft || {}), [option.id]: value });
   };
+  const chooseProvider = async (next) => {
+    if (!agent || next.id === provider?.current || switchingProvider) return;
+    setSwitchingProvider(true);
+    try { await switchAgentProvider(agent.id, next.id); }
+    catch (e) { toast(e.message); }
+    finally { setSwitchingProvider(false); }
+  };
   const pickFolder = () => store.set({ overlay: { type: 'files', mode: 'folder', start: cwd, onPick: onCwd, title: `Where should ${info.name} work?` } });
   return html`<div class="agent-bar">
     <button class="ab" onClick=${chat ? undefined : onPick} disabled=${!!chat} title=${chat ? info.name : 'Choose an agent'}>
       <${Logo} name=${agentLogo(agent)} size=${14} icon="agent" />${info.name}${!chat && html`<${Icon} name="chevron-down" size=${13} />`}
     </button>
+    ${provider?.providers.length > 0 && html`<${Icon} name="chevron-right" size=${12} style="color: var(--tx-3)" />
+      <button class=${cx('ab', providerMenu.open && 'on')} ref=${providerMenu.ref} aria-haspopup="menu"
+        aria-expanded=${providerMenu.open} onClick=${providerMenu.toggle} disabled=${switchingProvider || running}
+        title=${running ? 'Switch the provider after this reply' : 'Provider for new chats'}>
+        <${Icon} name="workflow" size=${14} />${switchingProvider ? 'Switching…' : currentProvider?.name || 'Provider'}<${Icon} name="chevron-down" size=${13} />
+      </button>`}
     ${hasModel && html`<${Icon} name="chevron-right" size=${12} style="color: var(--tx-3)" />
       <button class=${cx('ab', modelMenu.open && 'on')} ref=${modelMenu.ref} aria-haspopup="menu" aria-expanded=${modelMenu.open} onClick=${openModels}
         title=${running ? 'Change the model after this reply' : 'Model'} disabled=${running}>
@@ -253,6 +273,14 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
         icon=${m.id === modes.current ? 'success' : 'waiting'} onClick=${() => setMode(chat.id, m.id)}>${m.name}<//>`)}
     <//>`}
     ${modelMenu.open && html`<${ModelMenu} anchor=${modelMenu.ref} onClose=${modelMenu.close} options=${options} probing=${probing} running=${running} onChoose=${choose} agent=${info.name} />`}
+    ${providerMenu.open && provider?.providers.length > 0 && html`<${Menu} anchor=${providerMenu.ref} onClose=${providerMenu.close} label="Provider" width=${300} up=${true}>
+      <${MenuHead}>Provider for new chats<//>
+      ${provider.providers.map((option) => html`<${MenuItem} key=${option.id} radio checked=${option.id === provider.current}
+        desc=${option.detail || undefined} disabled=${switchingProvider} onClick=${() => chooseProvider(option)}>${option.name}<//>`)}
+      <div style="padding: 8px 10px 4px; font-size: 12px; line-height: 1.45; color: var(--tx-3)">
+        Switching starts a new chat. Existing chats stay on their provider.
+      </div>
+    <//>`}
   </div>`;
 }
 

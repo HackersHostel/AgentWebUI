@@ -360,6 +360,11 @@ Install each agent and sign it in as the user that runs AgentWebUI (`sudo -iu ag
 Agents change faster than this table: if one won't start, its own `--help` and docs win. The agent's error shows in
 the chat, and the server's log has the rest. Any other agent that speaks ACP over stdio works the same way.
 
+An agent can offer a provider menu with `AGENT_<ID>_PROVIDER`: point it at a command whose `state` prints
+`{"current": "<id>", "providers": [{"id": "<id>", "name": "<name>"}]}` and whose `switch <id>` changes the provider
+for new chats. The menu sits in the agent bar. Switching restarts the agent and opens a new chat; existing chats
+stay on the provider they were created with. Agents without the setting show no menu.
+
 ### How `.env` is read
 
 - **One `KEY=value` per line.** Lines starting with `#` are comments, `export KEY=value` works, and a value may be

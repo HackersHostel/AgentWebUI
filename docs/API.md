@@ -59,6 +59,19 @@ curl -b jar http://127.0.0.1:3000/api/chats
 |---|---|
 | `GET /api/config` | Models, providers, agents (with their cached options), shared folders, brand and limits. `?refresh=1` asks the providers for their models again. |
 | `GET /api/agents/{id}/options` | The agent's options (models, effort, toggles): cached, or by starting the agent once. `?refresh=1` asks again. |
+| `POST /api/agents/{id}/provider` | Switch the default provider for one new agent chat: `{"provider": "<id>"}`. `409` while a reply runs or when the agent has no provider switcher, `422` for an unknown choice, `502` when the helper fails |
+
+An agent with `AGENT_<ID>_PROVIDER` set also has a `provider` object in `GET /api/config`:
+
+```json
+{"current": "openai", "providers": [{"id": "openai", "name": "OpenAI", "detail": "gpt-6.3-astra"}]}
+```
+
+The optional command is called as `<command> state` for this object, and `<command> switch <id>` for a switch. A
+successful switch stops the agent so its next chat starts on the new provider, clears its cached options, and returns
+`{"provider": <the new state>}`. Existing chats stay on the provider they were created with. A helper error leaves
+the running agent and its cached options unchanged. When `state` fails, the config object has `current: null`,
+an empty `providers` array and an `error` message.
 
 ### Chats
 
