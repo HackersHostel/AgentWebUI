@@ -1144,6 +1144,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
             if lost:
                 turn.emit("notice", text=f"{process.spec.name} restarted and does not remember the earlier messages.")
             await _apply_config(process, session_id, session, chat, store, turn)
+            if process.quota is not None:
+                turn.emit("quota", quota=process.quota)
             if session.modes:
                 turn.emit("modes", modes=session.modes)
             if session.config is not None:

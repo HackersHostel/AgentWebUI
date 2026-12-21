@@ -186,6 +186,7 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `modes` | `modes`: `{"current", "available": [{"id", "name", "description"}]}` | At the start of an agent reply, and when the mode changes |
 | `config` | `config`: the agent's options with their current values; `modes` | At the start of an agent reply, and when an option changes |
 | `commands` | `commands`: the agent's slash commands, `[{"name", "description", "hint"}]` | When the agent lists them |
+| `quota` | `quota`: the normalized account-quota snapshot, `{"pools": [...]}` | At the start of an agent reply, when it changes, and after a reply |
 | `notice` | `text`: something worth knowing, such as the agent having restarted | Any time |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |
 | `message` | `message`: the reply as saved, with its `parts` and `meta` | Last but one, always |
@@ -195,6 +196,31 @@ A saved message has `id`, `chat_id`, `role` (`user` or `assistant`), `content` (
 `created_at`, `parent` (the message it follows) and `siblings` (the ids of its other versions). A reply's `parts`
 are what the page draws: `text`, `thought` (with `seconds`), `plan`, `tool`, `permission`, `file` and `outputs`. Its
 `meta` can hold `model` or `agent` and `agent_model`, `usage`, `finish` or `stop_reason`, `seconds`, and `error`.
+
+### Account quota
+
+An ACP agent can advertise `agentCapabilities.quota` and answer the connection-wide `quota/status` request (for
+example `codex-acp` does for a ChatGPT subscription). AgentWebUI calls it after `initialize`, refreshes it after
+each reply, and listens for `quota/status_update` notifications. The normalized snapshot is the `quota` field of
+an agent chat's `agent` state from `GET /api/chats/{id}`, and is also sent as a `quota` reply event:
+
+```json
+{"pools": [
+  {"poolId": "codex", "state": "available", "meters": [
+    {"meterId": "primary", "label": "5h limit", "usedPercent": 14, "window": "PT5H", "resetsAt": "2026-12-21T23:07:05.000Z"},
+    {"meterId": "secondary", "label": "Weekly limit", "usedPercent": 22, "window": "P7D", "resetsAt": "2026-12-27T09:04:26.000Z"}
+  ]},
+  {"poolId": "credits", "label": "Credits", "state": "exhausted", "meters": [
+    {"meterId": "balance", "remaining": 0, "unit": "credits", "status": "exceeded"}
+  ]}
+]}
+```
+
+Only the known fields are passed through: pools have `poolId`, optional `label`, `description`, `url` and
+`state`; meters have `meterId`, optional `label`, `usedPercent`, `used`, `limit`, `remaining`, `unit`, `window`,
+`resetsAt` and `status`. Missing values are omitted and `resetsAt` is ISO 8601. An agent without quota support
+has `quota: null` and sends no `quota` event. The page shows the remaining percentage for rate windows in the
+agent bar and lists every meter, including credits, in Context.
 
 ## Signing embed links
 

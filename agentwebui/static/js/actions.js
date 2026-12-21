@@ -163,6 +163,8 @@ function fold(live, event) {
       return { ...live, config: event.config, modes: event.modes || live.modes };
     case 'commands':
       return { ...live, commands: event.commands };
+    case 'quota':
+      return { ...live, quota: event.quota };
     case 'error':
       return { ...live, error: event.message };
     default:
@@ -177,6 +179,7 @@ function agentState(chat, live) {
   if (live.modes) next.modes = live.modes;
   if (live.config) next.config = live.config;
   if (live.commands) next.commands = live.commands;
+  if (live.quota !== undefined) next.quota = live.quota;
   return next;
 }
 

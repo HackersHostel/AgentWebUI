@@ -4,6 +4,7 @@ import { Icon } from './icons.js';
 import { Menu, MenuItem, MenuSep, confirm, useToggle } from './ui.js';
 import { UserMessage, Reply, NoteLine, localUrl } from './messages.js';
 import { Composer } from './composer.js';
+import { QuotaDetails } from './quota.js';
 import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, newChat, openPicker, pinChat, archiveChat, cloneChat,
   exportChat, updateChat } from './actions.js';
 import { SystemState } from './states.js';
@@ -294,6 +295,7 @@ function AgentContext({ chat, live }) {
   const mode = modes?.available.find((m) => m.id === modes.current);
   const options = live?.config || chat.agent?.config || [];
   const commands = live?.commands || chat.agent?.commands || [];
+  const quota = live?.quota ?? chat.agent?.quota;
   return html`<div class="kv-list">
       <div><span>Agent</span><span>${info?.name || chat.target}</span></div>
       <div><span>Command</span><span class="mono">${info?.agent?.command || '—'}</span></div>
@@ -303,6 +305,7 @@ function AgentContext({ chat, live }) {
       <div><span>Status</span><span>${live?.waiting ? 'Waiting for you' : live?.running ? 'Working' : chat.agent?.connected ? 'Connected' : 'Starts when you send'}</span></div>
       <div><span>Session</span><span class="mono">${chat.session_id || 'not started'}</span></div>
     </div>
+    ${quota && html`<${QuotaDetails} quota=${quota} />`}
     ${commands.length > 0 && html`<div class="hr"></div><div><div class="cap" style="margin-bottom: 6px">Commands · type / in the message box</div>
       ${commands.map((c) => html`<div key=${c.name} class="pr"><span class="mono" style="color: var(--ac-tx)">/${c.name}</span><span style="flex: 1; color: var(--tx-3); font-size: 12.5px">${c.description}</span></div>`)}</div>`}
     <div class="hr"></div>
