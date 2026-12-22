@@ -277,6 +277,9 @@ class Store:
                         "(agent_id) DO UPDATE SET options = excluded.options, updated_at = excluded.updated_at",
                         (agent_id, json.dumps(options), time.time()))
 
+    def clear_agent_options(self, agent_id: str) -> None:
+        self.db.execute("DELETE FROM agent_options WHERE agent_id = ?", (agent_id,))
+
     def backup(self, target: Path) -> None:
         """A consistent copy of the database, safe while the server runs."""
         destination = sqlite3.connect(str(target))

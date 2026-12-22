@@ -24,6 +24,7 @@ export function Home() {
   const [project, setProject] = useState(draftProject || null);
   const temporary = !!draftTemporary;
   const chosen = projects.find((p) => p.id === project);
+  const providerKey = info?.agent?.provider?.current || '';
   useEffect(() => { if (draftTarget) setTarget(draftTarget); }, [draftTarget]);
   useEffect(() => { if (draftProject !== undefined) setProject(draftProject); }, [draftProject]);
   useEffect(() => {
@@ -32,6 +33,7 @@ export function Home() {
     setAgentConfig(startingConfig(info.agent.id));
     store.set({ draftCwd: null });
   }, [target]);
+  useEffect(() => { if (info?.agent) setAgentConfig(startingConfig(info.agent.id)); }, [providerKey]);
   useEffect(() => { if (!target && config) setTarget(defaultTarget()); }, [config]);
   // A project brings its folder and its default agent or model.
   const pickProject = (id) => {
