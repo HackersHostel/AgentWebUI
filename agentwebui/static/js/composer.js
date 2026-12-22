@@ -5,6 +5,7 @@ import { Logo, targetLogo, agentLogo, modelLogo } from './logos.js';
 import { Menu, MenuItem, MenuHead, MenuSep, useToggle } from './ui.js';
 import { send, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, upload, optionChoices, choiceName } from './actions.js';
 import { Attachments } from './messages.js';
+import { QuotaSummary } from './quota.js';
 import { useDictation, canDictate } from './voice.js';
 
 export function TargetButton({ value, onClick, big }) {
@@ -206,6 +207,7 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
   const folder = chat ? chat.cwd : cwd;
   const connected = !!(live?.running || chat?.agent?.connected);
   const running = !!live?.running;
+  const quota = live?.quota ?? chat?.agent?.quota;
   const status = live?.waiting ? ['var(--warn)', 'Waiting for you'] : running ? ['var(--ac-tx)', 'Working'] : connected ? ['var(--ok)', 'Connected'] : ['var(--tx-3)', chat ? 'Starts when you send' : 'Not started'];
   // LOCK_MODEL: the server sets the model, so there is nothing to choose here.
   const hasModel = !config?.lock_model && (options ? options.some((o) => o.category === 'model') : !chat && agent && agent.options == null);
@@ -244,8 +246,9 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
     ${modes && modes.available.length > 0 && html`<span class="vsep"></span><button class=${cx('ab', modeMenu.open && 'on')} ref=${modeMenu.ref} aria-haspopup="menu"
         aria-expanded=${modeMenu.open} onClick=${modeMenu.toggle}>
         <${Icon} name="shield" size=${14} />${current?.name || 'Mode'}<${Icon} name="chevron-down" size=${13} />
-      </button>`}
+    </button>`}
     <span style="flex: 1"></span>
+    <${QuotaSummary} quota=${quota} />
     <span class="agent-status"><span class="sdot" style=${`background: ${status[0]}`}></span>${status[1]}</span>
     ${modeMenu.open && html`<${Menu} anchor=${modeMenu.ref} onClose=${modeMenu.close} label="Agent mode" width=${330} up=${true}>
       <${MenuHead}>How much can it do alone?<//>

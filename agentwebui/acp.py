@@ -10,6 +10,7 @@ import asyncio
 import itertools
 import json
 import logging
+import math
 import os
 import time
 from collections.abc import Awaitable, Callable
@@ -235,6 +236,40 @@ def _choice(entry: dict[str, Any]) -> dict[str, str]:
             "description": str(entry.get("description") or "")}
 
 
+def parse_quota(raw: Any) -> dict[str, Any] | None:
+    """Keep only the account-quota fields the page can show.
+
+    ACP calls this connection-wide snapshot `quota`; see the codex-acp account-quota
+    documentation. Agent-provided extras stay in the process and never reach the page.
+    """
+    if not isinstance(raw, dict) or not isinstance(raw.get("pools"), list):
+        return None
+    pools: list[dict[str, Any]] = []
+    for entry in raw["pools"][:32]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("poolId"), str) or not entry["poolId"]:
+            continue
+        pool: dict[str, Any] = {"poolId": entry["poolId"], "meters": []}
+        for field in ("label", "description", "url", "state"):
+            if isinstance(entry.get(field), str):
+                pool[field] = entry[field]
+        meters = entry.get("meters") if isinstance(entry.get("meters"), list) else []
+        for raw_meter in meters[:32]:
+            if not isinstance(raw_meter, dict) or not isinstance(raw_meter.get("meterId"), str) \
+                    or not raw_meter["meterId"]:
+                continue
+            meter: dict[str, Any] = {"meterId": raw_meter["meterId"]}
+            for field in ("label", "unit", "window", "status", "resetsAt"):
+                if isinstance(raw_meter.get(field), str):
+                    meter[field] = raw_meter[field]
+            for field in ("usedPercent", "used", "limit", "remaining"):
+                value = raw_meter.get(field)
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                    meter[field] = value
+            pool["meters"].append(meter)
+        pools.append(pool)
+    return {"pools": pools}
+
+
 def restrict_models(options: list[dict[str, Any]] | None, models: tuple[str, ...]) -> list[dict[str, Any]] | None:
     """Offer only `models` (AGENT_<ID>_MODELS) in the agent's model option, in place.
 
@@ -264,6 +299,7 @@ class AgentProcess:
         self.rpc: Rpc | None = None
         self.capabilities: dict[str, Any] = {}
         self.sessions: dict[str, Session] = {}
+        self.quota: dict[str, Any] | None = None
         self.stderr = bytearray()
         self.last_used = time.monotonic()
         self.lock = asyncio.Lock()
@@ -297,8 +333,9 @@ class AgentProcess:
             self.rpc.handlers = {"session/request_permission": self._permission,
                                  "fs/read_text_file": self._read_file, "fs/write_text_file": self._write_file}
             self.rpc.on_notification = self._notification
-            self.rpc.on_close = self.sessions.clear
+            self.rpc.on_close = self._closed
             self.sessions.clear()
+            self.quota = None
             try:
                 result = await self.rpc.request("initialize", {
                     "protocolVersion": PROTOCOL_VERSION,
@@ -310,7 +347,35 @@ class AgentProcess:
             self.capabilities = (result or {}).get("agentCapabilities") or {}
             if not isinstance(self.capabilities, dict):
                 self.capabilities = {}
+            if self.capabilities.get("quota") is not None:
+                await self.refresh_quota()
             log.info("started agent %s (pid %s)", self.spec.id, self.proc.pid)
+
+    def _closed(self) -> None:
+        self.sessions.clear()
+        self.quota = None
+
+    def _set_quota(self, raw: Any) -> None:
+        snapshot = parse_quota(raw)
+        if snapshot is None:
+            return
+        changed = snapshot != self.quota
+        self.quota = snapshot
+        if changed:
+            for session in self.sessions.values():
+                if session.turn is not None:
+                    session.turn.emit("quota", quota=snapshot)
+
+    async def refresh_quota(self) -> None:
+        """Refresh quota when the agent advertised it; a failed read leaves the last snapshot."""
+        if self.rpc is None or not self.running or self.capabilities.get("quota") is None:
+            return
+        try:
+            raw = await self.rpc.request("quota/status", {}, timeout=15)
+        except (RpcError, TimeoutError) as exc:
+            log.debug("quota/status from %s failed: %s", self.spec.id, exc)
+            return
+        self._set_quota(raw)
 
     async def stop(self) -> None:
         if self.rpc:
@@ -388,6 +453,7 @@ class AgentProcess:
         try:
             result = await self.rpc.request("session/prompt", {"sessionId": session_id, "prompt": blocks},
                                             timeout=None)
+            await self.refresh_quota()
             return result or {}
         except RpcError as exc:
             raise AgentError(self._why(exc)) from None
@@ -454,7 +520,8 @@ class AgentProcess:
         return {"connected": session is not None, "running": self.running,
                 "modes": session.modes if session else None,
                 "config": session.config if session else None,
-                "commands": session.commands if session else []}
+                "commands": session.commands if session else [],
+                "quota": self.quota}
 
     def _why(self, exc: Exception) -> str:
         if isinstance(exc, TimeoutError):
@@ -472,6 +539,9 @@ class AgentProcess:
             del self.stderr[:-8192]
 
     def _notification(self, method: str, params: dict[str, Any]) -> None:
+        if method == "quota/status_update":
+            self._set_quota(params)
+            return
         if method != "session/update":
             return
         session = self.sessions.get(str(params.get("sessionId")))

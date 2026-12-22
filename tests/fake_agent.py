@@ -11,9 +11,11 @@ import sys
 
 MODE = os.environ.get("FAKE_MODE", "full")
 CONFIG = os.environ.get("FAKE_CONFIG", "")
+QUOTA = os.environ.get("FAKE_QUOTA", "")  # "", "1", "update" or "refresh"
 LOG = os.environ.get("FAKE_LOG")
 sessions: dict[str, str] = {}
 state: dict[str, dict] = {}  # per session: model, effort, fast
+quota_state = {"reads": 0, "notified": False}
 EFFORTS = {"opus": ["low", "high", "max"], "sonnet": ["low", "high"]}
 
 
@@ -40,6 +42,19 @@ def session_result(session: str) -> dict:
         return {"models": {"currentModelId": state[session]["model"], "availableModels": [
             {"modelId": "opus", "name": "Opus"}, {"modelId": "sonnet", "name": "Sonnet"}]}}
     return {}
+
+
+def quota_snapshot() -> dict:
+    used = 20 if (QUOTA == "update" and quota_state["notified"]) or (QUOTA == "refresh" and quota_state["reads"] > 1) else 14
+    return {"pools": [
+        {"poolId": "codex", "state": "available", "extra": "drop", "meters": [
+            {"meterId": "primary", "label": "5h limit", "usedPercent": used, "window": "PT5H",
+             "resetsAt": "2026-12-21T23:07:05.000Z", "extra": "drop"},
+            {"meterId": "secondary", "label": "Weekly limit", "usedPercent": 21, "window": "P7D",
+             "resetsAt": "2026-12-27T09:04:26.000Z"}]},
+        {"poolId": "credits", "label": "Credits", "state": "exhausted", "meters": [
+            {"meterId": "balance", "remaining": 0, "unit": "credits", "status": "exceeded"}]},
+    ]}
 
 
 def send(message: dict) -> None:
@@ -82,9 +97,17 @@ def main() -> None:
     while (message := read()) is not None:
         method, number, params = message.get("method"), message.get("id"), message.get("params") or {}
         if method == "initialize":
+            capabilities = {"loadSession": True, "promptCapabilities": {"image": True, "embeddedContext": True}}
+            if QUOTA:
+                capabilities["quota"] = {}
             send({"jsonrpc": "2.0", "id": number, "result": {
-                "protocolVersion": 1, "authMethods": [], "agentCapabilities": {
-                    "loadSession": True, "promptCapabilities": {"image": True, "embeddedContext": True}}}})
+                "protocolVersion": 1, "authMethods": [], "agentCapabilities": capabilities}})
+        elif method == "quota/status":
+            if not QUOTA:
+                send({"jsonrpc": "2.0", "id": number, "error": {"code": -32601, "message": "method not found"}})
+            else:
+                quota_state["reads"] += 1
+                send({"jsonrpc": "2.0", "id": number, "result": quota_snapshot()})
         elif method == "session/new":
             session = f"sess-{len(sessions) + 1}"
             sessions[session] = params["cwd"]
@@ -118,6 +141,9 @@ def main() -> None:
             send({"jsonrpc": "2.0", "id": number, "result": session_result(params["sessionId"])})
         elif method == "session/prompt":
             session = params["sessionId"]
+            if QUOTA == "update" and not quota_state["notified"]:
+                quota_state["notified"] = True
+                send({"jsonrpc": "2.0", "method": "quota/status_update", "params": quota_snapshot()})
             if MODE == "echo":
                 said = text_of(params["prompt"][-1:])
                 if said == "change model" and CONFIG == "options":
