@@ -129,11 +129,11 @@ function setLive(id, patch) {
   store.set((s) => ({ live: { ...s.live, [id]: { ...(s.live[id] || { parts: [] }), ...patch } } }));
 }
 
-function rememberQuota(agentId, quota) {
+function rememberQuota(agentId, quota, stale = false) {
   const config = store.get().config;
   if (!agentId || !config?.agents?.some((agent) => agent.id === agentId)) return;
   store.set({ config: { ...config, agents: config.agents.map((agent) => (
-    agent.id === agentId ? { ...agent, quota, quotaStale: false } : agent)) } });
+    agent.id === agentId ? { ...agent, quota, quotaStale: stale } : agent)) } });
 }
 
 function upsert(parts, part) {
@@ -385,6 +385,13 @@ export async function switchAgentProvider(agentId, providerId) {
     toast(`Provider switched to ${name}.`);
   }
   return result;
+}
+
+export async function refreshAgentQuota(agentId) {
+  try {
+    const { quota, quotaStale } = await api(`/api/agents/${agentId}/quota?refresh=1`);
+    rememberQuota(agentId, quota, !!quotaStale);
+  } catch { /* keep showing the last known snapshot */ }
 }
 
 export async function switchModel(chatId, target) {

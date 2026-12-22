@@ -295,9 +295,9 @@ function AgentContext({ chat, live }) {
   const mode = modes?.available.find((m) => m.id === modes.current);
   const options = live?.config || chat.agent?.config || [];
   const commands = live?.commands || chat.agent?.commands || [];
-  const quota = live?.quota ?? chat.agent?.quota ?? info?.agent?.quota;
-  const quotaStale = live?.quota != null ? false
-    : chat.agent?.quota != null ? !!chat.agent.quotaStale : !!info?.agent?.quotaStale;
+  const quota = info?.agent?.quota ?? live?.quota ?? chat.agent?.quota;
+  const quotaStale = info?.agent?.quota != null ? !!info.agent.quotaStale
+    : live?.quota != null ? false : !!chat.agent?.quotaStale;
   return html`<div class="kv-list">
       <div><span>Agent</span><span>${info?.name || chat.target}</span></div>
       <div><span>Command</span><span class="mono">${info?.agent?.command || '—'}</span></div>

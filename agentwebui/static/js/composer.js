@@ -214,9 +214,9 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
   const folder = chat ? chat.cwd : cwd;
   const connected = !!(live?.running || chat?.agent?.connected);
   const running = !!live?.running;
-  const quota = live?.quota ?? chat?.agent?.quota ?? agent?.quota;
-  const quotaStale = live?.quota != null ? false
-    : chat?.agent?.quota != null ? !!chat.agent.quotaStale : !!agent?.quotaStale;
+  const quota = agent?.quota ?? live?.quota ?? chat?.agent?.quota;
+  const quotaStale = agent?.quota != null ? !!agent.quotaStale
+    : live?.quota != null ? false : !!chat?.agent?.quotaStale;
   const status = live?.waiting ? ['var(--warn)', 'Waiting for you'] : running ? ['var(--ac-tx)', 'Working'] : connected ? ['var(--ok)', 'Connected'] : ['var(--tx-3)', chat ? 'Starts when you send' : 'Not started'];
   // LOCK_MODEL: the server sets the model, so there is nothing to choose here.
   const hasModel = !config?.lock_model && (options ? options.some((o) => o.category === 'model') : !chat && agent && agent.options == null);

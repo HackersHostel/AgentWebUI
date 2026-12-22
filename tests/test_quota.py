@@ -101,6 +101,28 @@ async def test_an_empty_quota_update_keeps_the_last_known_snapshot(settings_for,
     assert saved["agent"]["quota"] == snapshot and saved["agent"]["quotaStale"] is True
 
 
+async def test_the_page_can_refresh_quota_without_a_reply(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "echo")
+    monkeypatch.setenv("FAKE_QUOTA", "refresh")
+    client = await client_for(settings_for())
+    process = client.app[AGENTS].get("fake")
+    before = await (await client.get("/api/agents/fake/quota")).json()
+    assert before == {"quota": None, "quotaStale": False}
+    assert not process.running
+
+    first = await (await client.get("/api/agents/fake/quota?refresh=1")).json()
+    assert _used(first["quota"]) == 14 and first["quotaStale"] is False
+    assert process.running
+    body = await (await client.get("/api/config")).json()
+    assert body["agents"][0]["quota"] == first["quota"]
+
+    # No prompt was sent: this is a second poll, like a quota used by another Codex session.
+    second = await (await client.get("/api/agents/fake/quota?refresh=1")).json()
+    assert _used(second["quota"]) == 20 and second["quotaStale"] is False
+    body = await (await client.get("/api/config")).json()
+    assert body["agents"][0]["quota"] == second["quota"]
+
+
 async def test_a_quota_update_notification_reaches_the_running_reply(settings_for, client_for, monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "echo")
     monkeypatch.setenv("FAKE_QUOTA", "update")

@@ -98,6 +98,7 @@ def create_app(settings: Settings) -> web.Application:
         web.get("/api/config", config),
         web.get("/api/agents/{id}/options", agent_options),
         web.post("/api/agents/{id}/provider", switch_agent_provider),
+        web.get("/api/agents/{id}/quota", agent_quota),
         web.get("/api/chats", list_chats),
         web.post("/api/chats", create_chat),
         web.get("/api/chats/{id}", get_chat),
@@ -487,6 +488,26 @@ async def switch_agent_provider(request: web.Request) -> web.Response:
             request.app[STORE].clear_agent_options(agent.id)
             request.app[TEMP].clear_agent_options(agent.id)
     return web.json_response({"provider": await _agent_provider(agent)})
+
+
+async def agent_quota(request: web.Request) -> web.Response:
+    """The last reported quota; with ?refresh=1, ask the agent for a fresh report first."""
+    settings = request.app[SETTINGS]
+    agent = settings.agent(request.match_info["id"])
+    if agent is None:
+        return _error(404, "no such agent")
+    process = request.app[AGENTS].get(agent.id)
+    assert process is not None
+    if request.query.get("refresh"):
+        was_running = process.running
+        try:
+            await process.start()
+        except AgentError as exc:
+            return _error(502, str(exc))
+        if was_running:
+            await process.refresh_quota()
+        process.last_used = time.monotonic()
+    return web.json_response({"quota": process.quota, "quotaStale": process.quota_stale})
 
 
 def _live(app: web.Application, chat: dict[str, Any]) -> dict[str, Any]:
