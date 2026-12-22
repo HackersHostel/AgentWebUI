@@ -43,6 +43,7 @@ class Agent:
     cwd: str
     model: str = ""  # the model a new chat starts on when the browser has no choice saved
     models: tuple[str, ...] = ()  # when set, the only models the page offers, whatever the agent lists
+    mode: str = ""  # the mode (id or name) a new session starts in, e.g. "Accept all edits"
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,7 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
                 raise ConfigError(f"AGENT_{ident.upper()}_COMMAND is missing")
             models = tuple(m.strip() for m in values.get("MODELS", "").split(",") if m.strip())
             agents.append(Agent(ident, values.get("NAME") or ident, command,
-                                os.path.expanduser(values.get("CWD") or workspace), values.get("MODEL", ""), models))
+                                os.path.expanduser(values.get("CWD") or workspace), values.get("MODEL", ""), models, values.get("MODE", "")))
 
     try:
         port = int(env.get("PORT", "3000"))

@@ -319,6 +319,7 @@ PROVIDER_OPENROUTER_KEY=${OPENROUTER_API_KEY}
 
 AGENT_CLAUDE_COMMAND=npx -y @agentclientprotocol/claude-agent-acp
 AGENT_CLAUDE_MODEL=sonnet          # where new chats start, until the browser remembers a choice
+AGENT_CLAUDE_MODE=Accept all edits   # the mode new chats start in (its id or name)
 AGENT_CODEX_COMMAND=npx -y @agentclientprotocol/codex-acp
 AGENT_HERMES_COMMAND=hermes acp
 
@@ -337,7 +338,8 @@ FILES_ROOTS=~/code,~/notes         # what Files shows and where agents may work
 - `LOGIN_EMAIL` (with `PASSWORD`) makes sign-in ask for that email too, for a dashboard that hands out logins.
 - Models and agents come only from `.env`; the browser switches between them, hides models you don't use, and
   remembers your defaults (Settings › Chat has "Reset to defaults"). `AGENT_<ID>_MODELS` limits an agent's model
-  menu to the models you list, in that order.
+  menu to the models you list, in that order. `AGENT_<ID>_MODE` sets the mode new chats start in, by id or name;
+  a mode the agent doesn't list is ignored.
 - A model counts as local, and shows under the picker's **Local models** tab, only when its provider's address is on
   this machine or your network and Ollama, LM Studio, vLLM or llama.cpp's server answers there. Other engines on
   your machine (LocalAI, TGI, Jan, KoboldCpp, …) aren't recognised: add `PROVIDER_<ID>_LOCAL=true`, as in

@@ -361,6 +361,13 @@ class AgentProcess:
         self.sessions[new_id] = session
         for update in self.early.pop(new_id, []):
             self._notification("session/update", {"sessionId": new_id, "update": update})
+        want = self.spec.mode.lower()
+        mode = next((m for m in (session.modes or {}).get("available", []) if want in (m["id"].lower(), m["name"].lower())), None)
+        if mode and mode["id"] != session.modes["current"]:
+            try:
+                await self.set_mode(new_id, mode["id"])
+            except AgentError:
+                pass  # the agent keeps its own default
         self._cache(session)
         return new_id, session, bool(session_id)
 
