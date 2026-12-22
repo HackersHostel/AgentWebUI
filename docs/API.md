@@ -235,6 +235,11 @@ Only the known fields are passed through: pools have `poolId`, optional `label`,
 has `quota: null` and sends no `quota` event. The page shows the remaining percentage for rate windows in the
 agent bar and lists every meter, including credits, in Context.
 
+The last useful snapshot is also returned as `quota` in `GET /api/config` and `GET /api/agents/{id}/options`.
+`quotaStale` is `true` when it has not refreshed since the agent stopped or restarted or the provider changed;
+a fresh report clears it. An empty `pools` report does not erase the last snapshot, so an OpenAI quota stays
+available to check its reset time while another provider is active.
+
 ## Signing embed links
 
 A site that shows AgentWebUI in a frame (`FRAME_ANCESTORS`) can sign the browser in without a password prompt: it

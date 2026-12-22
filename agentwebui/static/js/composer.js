@@ -214,7 +214,9 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
   const folder = chat ? chat.cwd : cwd;
   const connected = !!(live?.running || chat?.agent?.connected);
   const running = !!live?.running;
-  const quota = live?.quota ?? chat?.agent?.quota;
+  const quota = live?.quota ?? chat?.agent?.quota ?? agent?.quota;
+  const quotaStale = live?.quota != null ? false
+    : chat?.agent?.quota != null ? !!chat.agent.quotaStale : !!agent?.quotaStale;
   const status = live?.waiting ? ['var(--warn)', 'Waiting for you'] : running ? ['var(--ac-tx)', 'Working'] : connected ? ['var(--ok)', 'Connected'] : ['var(--tx-3)', chat ? 'Starts when you send' : 'Not started'];
   // LOCK_MODEL: the server sets the model, so there is nothing to choose here.
   const hasModel = !config?.lock_model && (options ? options.some((o) => o.category === 'model') : !chat && agent && agent.options == null);
@@ -268,7 +270,7 @@ function AgentBar({ chat, info, cwd, onCwd, live, onPick, draft, onDraft }) {
         <${Icon} name="shield" size=${14} />${current?.name || 'Mode'}<${Icon} name="chevron-down" size=${13} />
     </button>`}
     <span style="flex: 1"></span>
-    <${QuotaSummary} quota=${quota} />
+    <${QuotaSummary} quota=${quota} stale=${quotaStale} />
     <span class="agent-status"><span class="sdot" style=${`background: ${status[0]}`}></span>${status[1]}</span>
     ${modeMenu.open && html`<${Menu} anchor=${modeMenu.ref} onClose=${modeMenu.close} label="Agent mode" width=${330} up=${true}>
       <${MenuHead}>How much can it do alone?<//>

@@ -129,6 +129,13 @@ function setLive(id, patch) {
   store.set((s) => ({ live: { ...s.live, [id]: { ...(s.live[id] || { parts: [] }), ...patch } } }));
 }
 
+function rememberQuota(agentId, quota) {
+  const config = store.get().config;
+  if (!agentId || !config?.agents?.some((agent) => agent.id === agentId)) return;
+  store.set({ config: { ...config, agents: config.agents.map((agent) => (
+    agent.id === agentId ? { ...agent, quota, quotaStale: false } : agent)) } });
+}
+
 function upsert(parts, part) {
   const i = parts.findIndex((p) => p.type === part.type && p.id === part.id);
   if (i < 0) return [...parts, part];
@@ -164,7 +171,7 @@ function fold(live, event) {
     case 'commands':
       return { ...live, commands: event.commands };
     case 'quota':
-      return { ...live, quota: event.quota };
+      return { ...live, quota: event.quota, quotaStale: false };
     case 'error':
       return { ...live, error: event.message };
     default:
@@ -179,13 +186,15 @@ function agentState(chat, live) {
   if (live.modes) next.modes = live.modes;
   if (live.config) next.config = live.config;
   if (live.commands) next.commands = live.commands;
-  if (live.quota !== undefined) next.quota = live.quota;
+  if (live.quota !== undefined) { next.quota = live.quota; next.quotaStale = false; }
   return next;
 }
 
 async function follow(id, response) {
   let queue = [];
   let scheduled = false;
+  const known = store.get().chat?.id === id ? store.get().chat : store.get().chats.find((chat) => chat.id === id);
+  const quotaAgentId = known?.kind === 'agent' ? known.target : null;
   const flush = () => {
     scheduled = false;
     const events = queue;
@@ -205,6 +214,7 @@ async function follow(id, response) {
         live = { ...live, running: false, waiting: false, following: false };
       } else {
         live = fold(live, event);
+        if (event.type === 'quota' && quotaAgentId) rememberQuota(quotaAgentId, event.quota);
       }
     }
     setLive(id, live);
@@ -352,9 +362,10 @@ export async function setConfig(chatId, option, value) {
 
 // The options an agent offers, before any chat with it exists (the server starts it once and remembers).
 export async function loadAgentOptions(agentId, refresh = false) {
-  const { options } = await api(`/api/agents/${agentId}/options${refresh ? '?refresh=1' : ''}`);
+  const { options, quota, quotaStale } = await api(`/api/agents/${agentId}/options${refresh ? '?refresh=1' : ''}`);
   const config = store.get().config;
-  store.set({ config: { ...config, agents: config.agents.map((a) => (a.id === agentId ? { ...a, options } : a)) } });
+  store.set({ config: { ...config, agents: config.agents.map((a) => (
+    a.id === agentId ? { ...a, options, quota, quotaStale: !!quotaStale } : a)) } });
   return options;
 }
 

@@ -69,6 +69,9 @@ def create_app(settings: Settings) -> web.Application:
     app[AGENTS] = Agents(settings.agents, settings.agent_idle_minutes)
     for process in app[AGENTS].processes.values():
         process.on_options = app[STORE].set_agent_options
+        process.on_quota = app[STORE].set_agent_quota
+        process.quota = app[STORE].agent_quota(process.spec.id)
+        process.quota_stale = process.quota is not None
     for agent in settings.agents:
         # Options cached before AGENT_<ID>_MODELS changed still list the old models; everything cached after this
         # comes from a session, which applies the list itself.
@@ -395,6 +398,7 @@ async def config(request: web.Request) -> web.Response:
         agent_rows.append({
             "id": a.id, "name": a.name, "cwd": a.cwd, "command": " ".join(a.command), "model": a.model,
             "running": agents.get(a.id).running, "options": store.agent_options(a.id),
+            "quota": agents.get(a.id).quota, "quotaStale": agents.get(a.id).quota_stale,
             "provider": await _agent_provider(a),
         })
     return web.json_response({
@@ -434,18 +438,20 @@ async def agent_options(request: web.Request) -> web.Response:
     if agent is None:
         return _error(404, "no such agent")
     store = request.app[STORE]
-    cached = store.agent_options(agent.id)
-    if cached is not None and not request.query.get("refresh"):
-        return web.json_response({"options": cached})
     process = request.app[AGENTS].get(agent.id)
     assert process is not None
+    cached = store.agent_options(agent.id)
+    if cached is not None and not request.query.get("refresh"):
+        return web.json_response({"options": cached, "quota": process.quota,
+                                  "quotaStale": process.quota_stale})
     try:
         _, session, _ = await process.open(agent.cwd if os.path.isdir(agent.cwd) else settings.workspace)
     except AgentError as exc:
         return _error(502, str(exc))
     options = session.config or []
     store.set_agent_options(agent.id, options)
-    return web.json_response({"options": options})
+    return web.json_response({"options": options, "quota": process.quota,
+                              "quotaStale": process.quota_stale})
 
 
 async def switch_agent_provider(request: web.Request) -> web.Response:
