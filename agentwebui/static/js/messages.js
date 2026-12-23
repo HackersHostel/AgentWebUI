@@ -109,10 +109,13 @@ export function Reply({ chat, message, live, last }) {
     <${Avatar} chat=${chat} />
     <div class="msg-body">
       ${isAgent && html`<${AgentHead} chat=${chat} />`}
-      ${parts.map((part, i) => {
-        const first = part.type === 'permission' && part.state === 'waiting' && seenWaiting++ === 0;
-        return html`<${Part} key=${`${part.type}-${part.id || i}`} part=${part} chat=${chat} live=${running} last=${last && !live}
-          lastPart=${i === parts.length - 1} first=${first} more=${first ? waitingCount - 1 : 0} />`;
+      ${groupSteps(parts).map((item) => {
+        const render = ({ part, i }) => {
+          const first = part.type === 'permission' && part.state === 'waiting' && seenWaiting++ === 0;
+          return html`<${Part} key=${`${part.type}-${part.id || i}`} part=${part} chat=${chat} live=${running} last=${last && !live}
+            lastPart=${i === parts.length - 1} first=${first} more=${first ? waitingCount - 1 : 0} />`;
+        };
+        return item.steps ? html`<${Steps} key=${`steps-${item.steps[0].i}`} steps=${item.steps} render=${render} />` : render(item);
       })}
       ${running && html`<${Working} parts=${parts} chat=${chat} live=${live} />`}
       ${error && html`<${Failure} chat=${chat} error=${error} last=${last} />`}
@@ -123,6 +126,31 @@ export function Reply({ chat, message, live, last }) {
         <button class="btn" onClick=${() => send('Continue exactly where you stopped.')}>Continue</button></div>`}
       ${!running && message && !error && html`<${Actions} chat=${chat} message=${message} last=${last} />`}
     </div>
+  </div>`;
+}
+
+// Runs of thoughts and tool calls fold into one block; text, plans and permission questions stay in view.
+function groupSteps(parts) {
+  const items = [];
+  parts.forEach((part, i) => {
+    const prev = items[items.length - 1];
+    if (part.type !== 'thought' && part.type !== 'tool') items.push({ part, i });
+    else if (prev?.steps) prev.steps.push({ part, i });
+    else items.push({ steps: [{ part, i }] });
+  });
+  return items;
+}
+
+function Steps({ steps, render }) {
+  const [open, setOpen] = useState(false);
+  const tools = steps.filter((s) => s.part.type === 'tool').length;
+  const thoughts = steps.length - tools;
+  const label = [thoughts && 'Thinking', tools && (tools === 1 ? '1 tool call' : `${tools} tool calls`)].filter(Boolean).join(' · ');
+  return html`<div class="blk">
+    <button class="bh" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <${Icon} name="chevron-right" class="chev" /><span class="g">${label}</span>
+    </button>
+    ${open && html`<div class="steps-body">${steps.map(render)}</div>`}
   </div>`;
 }
 
