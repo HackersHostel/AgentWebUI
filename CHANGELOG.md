@@ -25,6 +25,8 @@ change settings or behavior, and its entry says how.
 
 ### Changed
 
+- A reply's thinking and tool calls that follow each other fold into one block, closed until you open it. Text,
+  plans and permission questions stay in view.
 - The Python package, the command, the systemd service and the install script's paths are all named `agentwebui`:
   run `agentwebui` (and `agentwebui backup`), and the install script uses `/opt/agentwebui`, `/etc/agentwebui` and
   `/var/lib/agentwebui`. Browser settings, sign-ins and `.env` settings are unchanged. Docker setups need nothing: the
