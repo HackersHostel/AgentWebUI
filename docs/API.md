@@ -59,6 +59,7 @@ curl -b jar http://127.0.0.1:3000/api/chats
 |---|---|
 | `GET /api/config` | Models, providers, agents (with their cached options), shared folders, brand and limits. `?refresh=1` asks the providers for their models again. |
 | `GET /api/agents/{id}/options` | The agent's options (models, effort, toggles): cached, or by starting the agent once. `?refresh=1` asks again. |
+| `GET /api/agents/{id}/quota` | The agent's last reported quota and `quotaStale`. `?refresh=1` asks the agent for a fresh quota, starting it if needed. |
 | `POST /api/agents/{id}/provider` | Switch the default provider for one new agent chat: `{"provider": "<id>"}`. `409` while a reply runs or when the agent has no provider switcher, `422` for an unknown choice, `502` when the helper fails |
 
 An agent with `AGENT_<ID>_PROVIDER` set also has a `provider` object in `GET /api/config`:
@@ -234,6 +235,16 @@ Only the known fields are passed through: pools have `poolId`, optional `label`,
 `resetsAt` and `status`. Missing values are omitted and `resetsAt` is ISO 8601. An agent without quota support
 has `quota: null` and sends no `quota` event. The page shows the remaining percentage for rate windows in the
 agent bar and lists every meter, including credits, in Context.
+
+The last useful snapshot is also returned as `quota` in `GET /api/config` and `GET /api/agents/{id}/options`.
+`quotaStale` is `true` when it has not refreshed since the agent stopped or restarted or the provider changed;
+a fresh report clears it. An empty `pools` report does not erase the last snapshot, so an OpenAI quota stays
+available to check its reset time while another provider is active.
+
+While the page is visible, it calls `/api/agents/{id}/quota?refresh=1` about once a minute for every agent that
+has a reported quota. This works without a chat or an active reply, so quota spent by another Codex CLI session
+or `codex app-server` is picked up too. `GET /api/agents/{id}/quota` without the query only reads the saved
+snapshot; `?refresh=1` starts the agent when needed and requests `quota/status`.
 
 ## Signing embed links
 

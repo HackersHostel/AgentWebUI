@@ -9,6 +9,8 @@ from agentwebui import config
 from agentwebui.provider_switch import normalize_provider_state
 from agentwebui.server import AGENTS, STORE
 
+from .conftest import events
+
 FAKE_PROVIDER = str(Path(__file__).with_name("fake_provider.py"))
 PROVIDERS = [
     {"id": "one", "name": "One"},
@@ -145,3 +147,24 @@ async def test_a_provider_cannot_change_during_a_running_reply(tmp_path, setting
     assert refused
     assert json.loads(state_path.read_text(encoding="utf-8"))["current"] == "one"
     assert client.app[AGENTS].get("fake").running
+
+
+async def test_switching_provider_keeps_the_last_known_quota(tmp_path, settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "echo")
+    monkeypatch.setenv("FAKE_QUOTA", "1")
+    settings, _ = provider_settings(tmp_path, settings_for)
+    client = await client_for(settings)
+    chat = await (await client.post("/api/chats", json={"target": "agent:fake"})).json()
+    got = await events(await client.post(f"/api/chats/{chat['id']}/messages", json={"text": "hi"}))
+    snapshot = next(event["quota"] for event in got if event["type"] == "quota")
+    process = client.app[AGENTS].get("fake")
+    assert process.quota == snapshot and process.quota_stale is False
+
+    switched = await client.post("/api/agents/fake/provider", json={"provider": "two"})
+    assert switched.status == 200
+    body = await (await client.get("/api/config")).json()
+    agent = body["agents"][0]
+    assert agent["provider"]["current"] == "two"
+    assert agent["quota"] == snapshot and agent["quotaStale"] is True
+    saved = await (await client.get(f"/api/chats/{chat['id']}")).json()
+    assert saved["agent"]["quota"] == snapshot and saved["agent"]["quotaStale"] is True

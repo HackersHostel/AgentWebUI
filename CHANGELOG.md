@@ -12,7 +12,10 @@ change settings or behavior, and its entry says how.
   the agent's own default.
 - Account quota from ACP agents: when an agent advertises `quota` (Codex does for ChatGPT subscriptions), the
   agent bar shows the remaining percentages and Context lists each meter with its reset time. The quota refreshes
-  when the agent starts, when it reports an update, and after a reply.
+  when the agent starts, when it reports an update, and after a reply. The last snapshot is kept across restarts
+  and provider changes as a last-known value, so its reset time remains available while another provider is active.
+  While the page is open, quota refreshes about once a minute even without a reply, including spend by other
+  Codex sessions.
 - A provider menu in the agent bar for agents whose `AGENT_<ID>_PROVIDER` command lists choices, such as Codex
   with multiple model providers. Switching restarts the agent and opens a new chat; existing chats keep their
   original provider.

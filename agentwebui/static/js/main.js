@@ -13,7 +13,7 @@ import { SignIn, SystemState, OfflineBanner, Loading } from './states.js';
 import { FilesScreen, FilePicker } from './files.js';
 import { ProjectDialog, MoveDialog } from './projects.js';
 import { VoiceMode } from './voice.js';
-import { loadConfig, loadChats, loadProjects, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel } from './actions.js';
+import { loadConfig, loadChats, loadProjects, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel, refreshAgentQuota } from './actions.js';
 
 const prefs = loadPrefs();
 store.set({ prefs, chatPrefs: loadChatPrefs(), sidebar: local.get('sidebar', 'open') });
@@ -124,7 +124,8 @@ function App() {
     window.addEventListener('online', online);
     window.addEventListener('offline', offline);
     const poll = setInterval(() => { if (store.get().signedIn && !document.hidden) loadChats(); }, 15000);
-    return () => { window.removeEventListener('keydown', onKey); clearInterval(poll); };
+    const quotaPoll = setInterval(() => { if (store.get().signedIn && !document.hidden) refreshKnownQuotas(); }, 60000);
+    return () => { window.removeEventListener('keydown', onKey); clearInterval(poll); clearInterval(quotaPoll); };
   }, []);
   if (bootError) return html`<${SystemState} kind="error" detail=${bootError} />`;
   if (signedIn === false) return html`<${SignIn} /><${Toasts} />`;
@@ -139,6 +140,7 @@ async function boot() {
     if (!session.signed_in) return;
     const config = await loadConfig();
     brandDefaults(config.brand);
+    refreshKnownQuotas();
     await Promise.all([loadChats(), loadProjects()]);
     const { chats, chatPrefs } = store.get();
     if (!location.hash.replace(/^#\/?/, '') && chatPrefs.startPage === 'last' && chats.find((c) => !c.archived)) {
@@ -148,6 +150,12 @@ async function boot() {
   } catch (e) {
     if (e.status === 401) return;
     store.set(e.status === 0 ? { offline: true, bootError: e.message } : { bootError: e.message });
+  }
+}
+
+function refreshKnownQuotas() {
+  for (const agent of store.get().config?.agents || []) {
+    if (agent.quota) refreshAgentQuota(agent.id);
   }
 }
 
