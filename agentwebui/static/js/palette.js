@@ -94,7 +94,7 @@ export function Palette({ onClose }) {
 export function Shortcuts({ onClose }) {
   const rows = [
     [`${mod}N`, 'New chat'], [`${mod}K`, 'Search chats, actions and settings'], [`${mod}M`, 'Switch model'],
-    [`${mod}\\`, 'Collapse or expand the sidebar'], ['↵', 'Send, or allow the waiting request'], ['⇧↵', 'New line'],
+    [`${mod}\\`, 'Collapse or expand the sidebar'], ['↵', 'Send'], ['⇧↵', 'New line'],
     ['Esc', 'Stop the reply, or close the top layer'], ['?', 'This list'],
   ];
   return html`<${Dialog} onClose=${onClose} label="Keyboard shortcuts" width=${460}>

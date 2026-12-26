@@ -113,7 +113,7 @@ export function Reply({ chat, message, live, last }) {
         const render = ({ part, i }) => {
           const first = part.type === 'permission' && part.state === 'waiting' && seenWaiting++ === 0;
           return html`<${Part} key=${`${part.type}-${part.id || i}`} part=${part} chat=${chat} live=${running} last=${last && !live}
-            lastPart=${i === parts.length - 1} first=${first} more=${first ? waitingCount - 1 : 0} />`;
+            lastPart=${i === parts.length - 1} more=${first ? waitingCount - 1 : 0} />`;
         };
         return item.steps ? html`<${Steps} key=${`steps-${item.steps[0].i}`} steps=${item.steps} render=${render} />` : render(item);
       })}
@@ -154,13 +154,13 @@ function Steps({ steps, render }) {
   </div>`;
 }
 
-function Part({ part, chat, live, last, lastPart, first, more }) {
+function Part({ part, chat, live, last, lastPart, more }) {
   switch (part.type) {
     case 'text': return html`<${Markdown} text=${part.text} streaming=${live && lastPart} chat=${chat} open=${last && lastPart} />`;
     case 'thought': return html`<${Reasoning} part=${part} live=${live && lastPart} />`;
     case 'plan': return html`<${Plan} part=${part} />`;
     case 'tool': return html`<${ToolCall} part=${part} chat=${chat} />`;
-    case 'permission': return html`<${Permission} part=${part} chat=${chat} first=${first} more=${more} />`;
+    case 'permission': return html`<${Permission} part=${part} chat=${chat} more=${more} />`;
     case 'notice': return html`<div class="nt info"><${Icon} name="info" /><div><b>${part.text}</b></div></div>`;
     case 'file': return html`<${FileCard} name=${part.name} mime=${part.mime} size=${part.size}
       url=${part.path ? localUrl(chat, part.path) : part.url || fileUrl(part.id)} download=${part.path ? localUrl(chat, part.path, true) : part.url || fileUrl(part.id, true)} path=${part.path} chat=${chat} />`;
@@ -365,23 +365,8 @@ export function Diff({ diff, head = true }) {
 const rel = (text, cwd) => (cwd && typeof text === 'string' ? text.split(`${cwd}/`).join('') : text);
 const ANSWERED = { allow_once: 'Allowed once', allow_always: 'Always allowed', reject_once: 'Denied', reject_always: 'Always denied' };
 
-function Permission({ part, chat, first, more }) {
-  const ref = useRef(null);
+function Permission({ part, chat, more }) {
   const agent = describeTarget(`agent:${chat.target}`)?.name || 'The agent';
-  useEffect(() => {
-    if (!first || part.state !== 'waiting') return undefined;
-    const onKey = (e) => {
-      if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
-      if (document.activeElement && document.activeElement.id === 'composer' && document.activeElement.value.trim()) return;
-      const allow = part.options.find((o) => o.kind === 'allow_once') || part.options[0];
-      if (allow && (document.activeElement === document.body || ref.current?.contains(document.activeElement))) {
-        e.preventDefault();
-        answer(chat.id, part.id, allow.id);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [first, part.state]);
   if (part.state !== 'waiting') {
     const allowed = part.answer_kind?.startsWith('allow');
     const said = ANSWERED[part.answer_kind] || part.answer_name || 'Denied';
@@ -398,7 +383,7 @@ function Permission({ part, chat, first, more }) {
   const question = command ? `Allow ${agent} to run a command?` : `Allow ${agent} to ${part.title.charAt(0).toLowerCase()}${part.title.slice(1)}?`;
   const order = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 };
   const options = part.options.slice().sort((x, y) => (order[x.kind] ?? 9) - (order[y.kind] ?? 9));
-  return html`<div class="perm" role="alertdialog" aria-labelledby=${`q-${part.id}`} ref=${ref} style=${danger ? 'border-color: color-mix(in srgb, var(--bad) 35%, transparent)' : ''}>
+  return html`<div class="perm" role="alertdialog" aria-labelledby=${`q-${part.id}`} style=${danger ? 'border-color: color-mix(in srgb, var(--bad) 35%, transparent)' : ''}>
     <div class="top">
       <span class="ico" style=${danger ? 'background: var(--bad-soft); color: var(--bad)' : 'background: var(--warn-soft); color: var(--warn)'}><${Icon} name=${command ? 'terminal' : danger ? 'delete' : 'shield'} /></span>
       <div style="flex: 1; min-width: 0">
@@ -411,7 +396,7 @@ function Permission({ part, chat, first, more }) {
     <div class="bot">
       ${options.map((o, i) => html`<button key=${o.id} class=${cx('btn', o.kind === 'allow_once' ? 'btn-p' : o.kind.startsWith('reject') ? 'btn-g' : '', o.kind === 'allow_once' && danger && 'btn-d')}
         onClick=${() => answer(chat.id, part.id, o.id)} data-autofocus=${i === 0 ? '1' : undefined}>
-        ${o.name}${o.kind === 'allow_once' && first && html`<span class="kbd" style="border-color: rgba(255,255,255,.35); color: #fff">↵</span>`}</button>`)}
+        ${o.name}</button>`)}
       <span style="flex: 1"></span>
       ${more > 0 && html`<span style="font-size: 12px; color: var(--tx-3)">${more} more waiting</span>`}
     </div>

@@ -36,6 +36,11 @@ change settings or behavior, and its entry says how.
   `/var/lib/agentwebui`, and set `DATA_DIR=/var/lib/agentwebui` in that `.env`; then run the script again. The chats,
   the password and the agents' sign-ins carry over.
 
+### Fixed
+
+- Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
+  its Deny button had focus, and when nothing on the page had focus.
+
 ## [0.3.0] - 2026-10-25
 
 ### Added

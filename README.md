@@ -475,7 +475,7 @@ terminal and no web search of its own. Agents bring their own tools, memory, MCP
 | `⌘M` | Switch model (in an agent chat: the agent's model menu) |
 | `⌘P` | Go to file (in Files) |
 | `⌘\` | Collapse or expand the sidebar |
-| `↵` | Send, or allow the waiting request |
+| `↵` | Send |
 | `⇧↵` | New line |
 | `/` | The agent's slash commands (agent chats) |
 | `Esc` | Stop the reply, or close the top layer |
