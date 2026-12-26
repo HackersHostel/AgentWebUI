@@ -202,7 +202,7 @@ class Turn:
             "type": "permission", "id": question_id, "state": "waiting",
             "title": str(tool_call.get("title") or tool.get("title") or "The agent wants to act"),
             "kind": str(tool_call.get("kind") or tool.get("kind") or ""),
-            "input": summarize(tool_call["rawInput"]) if "rawInput" in tool_call else tool.get("input", ""),
+            "input": summarize(tool_call["rawInput"], 100_000) if "rawInput" in tool_call else tool.get("input", ""),
             "options": [{"id": str(o.get("optionId")), "name": str(o.get("name") or o.get("optionId")),
                          "kind": str(o.get("kind") or "")} for o in options if isinstance(o, dict)],
             "answer": None, "expires_in": PERMISSION_TIMEOUT})

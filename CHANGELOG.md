@@ -36,6 +36,11 @@ change settings or behavior, and its entry says how.
   `/var/lib/agentwebui`, and set `DATA_DIR=/var/lib/agentwebui` in that `.env`; then run the script again. The chats,
   the password and the agents' sign-ins carry over.
 
+### Fixed
+
+- A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that
+  anything was missing.
+
 ## [0.3.0] - 2026-10-25
 
 ### Added
