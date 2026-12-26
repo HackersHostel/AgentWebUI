@@ -36,6 +36,10 @@ change settings or behavior, and its entry says how.
   `/var/lib/agentwebui`, and set `DATA_DIR=/var/lib/agentwebui` in that `.env`; then run the script again. The chats,
   the password and the agents' sign-ins carry over.
 
+### Fixed
+
+- In voice mode, "do not allow that" and "don't approve" deny a permission request. Before, they allowed it.
+
 ## [0.3.0] - 2026-10-25
 
 ### Added
