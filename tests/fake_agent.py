@@ -11,7 +11,7 @@ import sys
 
 MODE = os.environ.get("FAKE_MODE", "full")
 CONFIG = os.environ.get("FAKE_CONFIG", "")
-QUOTA = os.environ.get("FAKE_QUOTA", "")  # "", "1", "update" or "refresh"
+QUOTA = os.environ.get("FAKE_QUOTA", "")  # "", "1", "update", "refresh" or "fail" (every read after the first)
 LOG = os.environ.get("FAKE_LOG")
 sessions: dict[str, str] = {}
 state: dict[str, dict] = {}  # per session: model, effort, fast
@@ -105,6 +105,8 @@ def main() -> None:
         elif method == "quota/status":
             if not QUOTA:
                 send({"jsonrpc": "2.0", "id": number, "error": {"code": -32601, "message": "method not found"}})
+            elif QUOTA == "fail" and quota_state["reads"]:
+                send({"jsonrpc": "2.0", "id": number, "error": {"code": -32603, "message": "no quota right now"}})
             else:
                 quota_state["reads"] += 1
                 send({"jsonrpc": "2.0", "id": number, "result": quota_snapshot()})

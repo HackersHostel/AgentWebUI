@@ -491,7 +491,9 @@ async def switch_agent_provider(request: web.Request) -> web.Response:
 
 
 async def agent_quota(request: web.Request) -> web.Response:
-    """The last reported quota; with ?refresh=1, ask the agent for a fresh report first."""
+    """The last reported quota; with ?refresh=1, a running agent is asked for a fresh report first.
+
+    The page polls this, so it neither starts a stopped agent nor counts as use: idle agents still stop."""
     settings = request.app[SETTINGS]
     agent = settings.agent(request.match_info["id"])
     if agent is None:
@@ -499,14 +501,7 @@ async def agent_quota(request: web.Request) -> web.Response:
     process = request.app[AGENTS].get(agent.id)
     assert process is not None
     if request.query.get("refresh"):
-        was_running = process.running
-        try:
-            await process.start()
-        except AgentError as exc:
-            return _error(502, str(exc))
-        if was_running:
-            await process.refresh_quota()
-        process.last_used = time.monotonic()
+        await process.refresh_quota()
     return web.json_response({"quota": process.quota, "quotaStale": process.quota_stale})
 
 

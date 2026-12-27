@@ -391,7 +391,10 @@ export async function refreshAgentQuota(agentId) {
   try {
     const { quota, quotaStale } = await api(`/api/agents/${agentId}/quota?refresh=1`);
     rememberQuota(agentId, quota, !!quotaStale);
-  } catch { /* keep showing the last known snapshot */ }
+  } catch {
+    const known = store.get().config?.agents?.find((agent) => agent.id === agentId)?.quota;
+    if (known) rememberQuota(agentId, known, true);
+  }
 }
 
 export async function switchModel(chatId, target) {

@@ -300,7 +300,7 @@ class AgentProcess:
         self.capabilities: dict[str, Any] = {}
         self.sessions: dict[str, Session] = {}
         self.quota: dict[str, Any] | None = None
-        self.quota_stale = False  # the last snapshot came from an earlier connection
+        self.quota_stale = False  # the snapshot is from an earlier connection, or the last read failed
         self.stderr = bytearray()
         self.last_used = time.monotonic()
         self.lock = asyncio.Lock()
@@ -361,11 +361,8 @@ class AgentProcess:
 
     def _set_quota(self, raw: Any) -> None:
         snapshot = parse_quota(raw)
-        if snapshot is None:
-            return
-        if not any(pool.get("meters") for pool in snapshot["pools"]):
-            if self.quota is not None:
-                self.quota_stale = True
+        if snapshot is None or not any(pool.get("meters") for pool in snapshot["pools"]):
+            self.quota_stale = self.quota is not None
             return
         was_stale = self.quota_stale
         changed = snapshot != self.quota
@@ -379,13 +376,14 @@ class AgentProcess:
                     session.turn.emit("quota", quota=snapshot)
 
     async def refresh_quota(self) -> None:
-        """Refresh quota when the agent advertised it; a failed read leaves the last snapshot."""
+        """Refresh quota when the agent advertised it; a failed read keeps the last snapshot, marked stale."""
         if self.rpc is None or not self.running or self.capabilities.get("quota") is None:
             return
         try:
             raw = await self.rpc.request("quota/status", {}, timeout=15)
         except (RpcError, TimeoutError) as exc:
             log.debug("quota/status from %s failed: %s", self.spec.id, exc)
+            self.quota_stale = self.quota is not None
             return
         self._set_quota(raw)
 

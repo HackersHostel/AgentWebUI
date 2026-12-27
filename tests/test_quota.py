@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from agentwebui.acp import parse_quota
 from agentwebui.server import AGENTS
 
@@ -108,11 +110,12 @@ async def test_the_page_can_refresh_quota_without_a_reply(settings_for, client_f
     process = client.app[AGENTS].get("fake")
     before = await (await client.get("/api/agents/fake/quota")).json()
     assert before == {"quota": None, "quotaStale": False}
-    assert not process.running
+    stopped = await (await client.get("/api/agents/fake/quota?refresh=1")).json()
+    assert stopped == before and not process.running  # polling never starts an agent
 
+    await process.start()
     first = await (await client.get("/api/agents/fake/quota?refresh=1")).json()
-    assert _used(first["quota"]) == 14 and first["quotaStale"] is False
-    assert process.running
+    assert _used(first["quota"]) == 20 and first["quotaStale"] is False
     body = await (await client.get("/api/config")).json()
     assert body["agents"][0]["quota"] == first["quota"]
 
@@ -121,6 +124,29 @@ async def test_the_page_can_refresh_quota_without_a_reply(settings_for, client_f
     assert _used(second["quota"]) == 20 and second["quotaStale"] is False
     body = await (await client.get("/api/config")).json()
     assert body["agents"][0]["quota"] == second["quota"]
+
+
+async def test_a_failed_quota_read_marks_the_last_snapshot_stale(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_QUOTA", "fail")
+    client = await client_for(settings_for())
+    process = client.app[AGENTS].get("fake")
+    await process.start()
+    assert _used(process.quota) == 14 and process.quota_stale is False
+    body = await (await client.get("/api/agents/fake/quota?refresh=1")).json()
+    assert _used(body["quota"]) == 14 and body["quotaStale"] is True
+
+
+async def test_an_idle_agent_still_stops_while_its_quota_is_polled(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_QUOTA", "1")
+    client = await client_for(settings_for(agent_idle_minutes=0.01))
+    process = client.app[AGENTS].get("fake")
+    await process.start()
+    async with asyncio.timeout(10):
+        while process.running:
+            await client.get("/api/agents/fake/quota?refresh=1")
+            await asyncio.sleep(0.05)
+    body = await (await client.get("/api/agents/fake/quota?refresh=1")).json()
+    assert not process.running and _used(body["quota"]) == 14 and body["quotaStale"] is True
 
 
 async def test_a_quota_update_notification_reaches_the_running_reply(settings_for, client_for, monkeypatch):

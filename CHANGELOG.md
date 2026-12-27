@@ -14,8 +14,8 @@ change settings or behavior, and its entry says how.
   agent bar shows the remaining percentages and Context lists each meter with its reset time. The quota refreshes
   when the agent starts, when it reports an update, and after a reply. The last snapshot is kept across restarts
   and provider changes as a last-known value, so its reset time remains available while another provider is active.
-  While the page is open, quota refreshes about once a minute even without a reply, including spend by other
-  Codex sessions.
+  While the page is open and the agent is running, quota refreshes about once a minute even without a reply,
+  including spend by other Codex sessions.
 - A provider menu in the agent bar for agents whose `AGENT_<ID>_PROVIDER` command lists choices, such as Codex
   with multiple model providers. Switching restarts the agent and opens a new chat; existing chats keep their
   original provider.
@@ -43,7 +43,8 @@ change settings or behavior, and its entry says how.
 
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
-- In voice mode, "do not allow that" and "don't approve" deny a permission request. Before, they allowed it.
+- In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
+  they allowed it.
 - A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that
   anything was missing.
 
