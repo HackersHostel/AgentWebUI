@@ -41,6 +41,8 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
+  tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,

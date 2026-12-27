@@ -1,5 +1,5 @@
 // Everything the screens do: load, send, stream, stop, answer, retry, switch, and move between screens.
-import { api, readEvents, store, local, navigate, toast, ApiError, readBase64, saveFile } from './lib.js';
+import { api, readEvents, store, local, drafts, navigate, toast, ApiError, readBase64, saveFile } from './lib.js';
 import { logoUrl } from './brand.js';
 
 export async function loadConfig() {
@@ -434,6 +434,7 @@ export async function cloneChat(id) {
 export async function deleteChat(id) {
   try {
     await api(`/api/chats/${id}`, { method: 'DELETE' });
+    drafts.set(id, '');
     if (store.get().route.id === id) navigate('#/');
     await loadChats();
     toast('Chat deleted.');
