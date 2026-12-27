@@ -300,10 +300,12 @@ class AgentProcess:
         self.capabilities: dict[str, Any] = {}
         self.sessions: dict[str, Session] = {}
         self.quota: dict[str, Any] | None = None
+        self.quota_stale = False  # the last snapshot came from an earlier connection
         self.stderr = bytearray()
         self.last_used = time.monotonic()
         self.lock = asyncio.Lock()
         self.on_options: Callable[[str, list[dict[str, Any]]], None] | None = None  # the server caches them
+        self.on_quota: Callable[[str, dict[str, Any]], None] | None = None  # the server keeps the last snapshot
         self.early: dict[str, list[dict[str, Any]]] = {}  # updates that came before session/new answered
 
     @property
@@ -335,7 +337,8 @@ class AgentProcess:
             self.rpc.on_notification = self._notification
             self.rpc.on_close = self._closed
             self.sessions.clear()
-            self.quota = None
+            if self.quota is not None:
+                self.quota_stale = True
             try:
                 result = await self.rpc.request("initialize", {
                     "protocolVersion": PROTOCOL_VERSION,
@@ -353,15 +356,24 @@ class AgentProcess:
 
     def _closed(self) -> None:
         self.sessions.clear()
-        self.quota = None
+        if self.quota is not None:
+            self.quota_stale = True
 
     def _set_quota(self, raw: Any) -> None:
         snapshot = parse_quota(raw)
         if snapshot is None:
             return
+        if not any(pool.get("meters") for pool in snapshot["pools"]):
+            if self.quota is not None:
+                self.quota_stale = True
+            return
+        was_stale = self.quota_stale
         changed = snapshot != self.quota
         self.quota = snapshot
-        if changed:
+        self.quota_stale = False
+        if changed or was_stale:
+            if self.on_quota:
+                self.on_quota(self.spec.id, snapshot)
             for session in self.sessions.values():
                 if session.turn is not None:
                     session.turn.emit("quota", quota=snapshot)
@@ -521,7 +533,7 @@ class AgentProcess:
                 "modes": session.modes if session else None,
                 "config": session.config if session else None,
                 "commands": session.commands if session else [],
-                "quota": self.quota}
+                "quota": self.quota, "quotaStale": self.quota_stale}
 
     def _why(self, exc: Exception) -> str:
         if isinstance(exc, TimeoutError):

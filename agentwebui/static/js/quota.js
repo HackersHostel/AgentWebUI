@@ -93,22 +93,23 @@ export function quotaTitle(quota) {
   return parts.join(' · ');
 }
 
-export function QuotaSummary({ quota }) {
+export function QuotaSummary({ quota, stale = false }) {
   const summary = quotaSummary(quota);
   if (!summary) return null;
   const title = quotaTitle(quota);
   const tone = quotaTone(quota);
-  return html`<span class=${cx('quota-summary', tone)} title=${title} aria-label=${`Account quota: ${title}`}>
+  const label = stale ? 'Last known account quota' : 'Account quota';
+  return html`<span class=${cx('quota-summary', tone)} title=${`${label}: ${title}`} aria-label=${`${label}: ${title}`}>
     <${Icon} name="gauge" size=${13} />${summary}
   </span>`;
 }
 
-export function QuotaDetails({ quota }) {
+export function QuotaDetails({ quota, stale = false }) {
   const pools = (quota?.pools || []).filter((pool) => (pool.meters || []).some((meter) => meterValue(meter)));
   if (!pools.length) return null;
   return html`<div class="hr"></div>
     <div>
-      <div class="cap" style="margin-bottom: 8px">Account quota</div>
+      <div class="cap" style="margin-bottom: 8px">${stale ? 'Account quota · last known' : 'Account quota'}</div>
       <div class="kv-list">
         ${pools.flatMap((pool) => (pool.meters || []).map((meter) => {
           const value = meterValue(meter);
@@ -121,7 +122,9 @@ export function QuotaDetails({ quota }) {
         }))}
       </div>
       <p style="margin: 10px 0 0; font-size: 12px; color: var(--tx-3)">
-        Reported by the agent. Reset times are in your local time.
+        ${stale
+          ? 'Last reported by the agent; it has not refreshed since the provider changed or the agent restarted. Reset times are in your local time.'
+          : 'Reported by the agent. Reset times are in your local time.'}
       </p>
     </div>`;
 }

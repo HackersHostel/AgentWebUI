@@ -56,6 +56,11 @@ CREATE TABLE IF NOT EXISTS agent_options (
     options TEXT NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_quota (
+    agent_id TEXT PRIMARY KEY,
+    quota TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat_id, id);
 CREATE INDEX IF NOT EXISTS chats_updated ON chats (updated_at DESC);
 CREATE INDEX IF NOT EXISTS files_chat ON files (chat_id);
@@ -279,6 +284,15 @@ class Store:
 
     def clear_agent_options(self, agent_id: str) -> None:
         self.db.execute("DELETE FROM agent_options WHERE agent_id = ?", (agent_id,))
+
+    def agent_quota(self, agent_id: str) -> dict[str, Any] | None:
+        row = self.db.execute("SELECT quota FROM agent_quota WHERE agent_id = ?", (agent_id,)).fetchone()
+        return json.loads(row["quota"]) if row else None
+
+    def set_agent_quota(self, agent_id: str, quota: dict[str, Any]) -> None:
+        self.db.execute("INSERT INTO agent_quota (agent_id, quota, updated_at) VALUES (?, ?, ?) ON CONFLICT"
+                        "(agent_id) DO UPDATE SET quota = excluded.quota, updated_at = excluded.updated_at",
+                        (agent_id, json.dumps(quota), time.time()))
 
     def backup(self, target: Path) -> None:
         """A consistent copy of the database, safe while the server runs."""
