@@ -1,4 +1,5 @@
-# Keep the workflow actions and the one Python dependency current, in one monthly pull request each.
+# Keep the workflow actions, the one Python dependency and the Docker image's base images current, in one monthly pull
+# request each, and the agents in the image in a weekly one, because they change often.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -15,4 +16,22 @@ updates:
       interval: monthly
     groups:
       python:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      images:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directories: [/deploy/agents/claude, /deploy/agents/codex]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7  # a bad release is usually found and pulled within days
+    groups:
+      agents:
         patterns: ["*"]

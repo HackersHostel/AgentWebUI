@@ -9,7 +9,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
-    paths: [Dockerfile, .dockerignore, pyproject.toml, .github/workflows/docker.yml]
+    paths: [Dockerfile, .dockerignore, pyproject.toml, deploy/agents/**, .github/workflows/docker.yml]
   workflow_dispatch:
 
 permissions:

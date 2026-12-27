@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "What the Docker image installs for Claude Code. Dependabot keeps it current.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.120.1",
+    "@anthropic-ai/claude-code": "2.1.358"
+  }
+}

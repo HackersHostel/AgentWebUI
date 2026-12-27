@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "What the Docker image installs for Codex. Dependabot keeps it current.",
+  "dependencies": {
+    "@agentclientprotocol/codex-acp": "2.18.0",
+    "@openai/codex": "0.180.0"
+  }
+}

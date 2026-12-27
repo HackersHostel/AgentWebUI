@@ -38,6 +38,8 @@ change settings or behavior, and its entry says how.
   and its file in `/etc/cron.d`; move its `.env` to `/etc/agentwebui/.env` and its data folder to
   `/var/lib/agentwebui`, and set `DATA_DIR=/var/lib/agentwebui` in that `.env`; then run the script again. The chats,
   the password and the agents' sign-ins carry over.
+- The Docker image installs fixed versions of Claude Code, Codex and their ACP adapters, listed in `deploy/agents/`,
+  instead of the newest ones at build time.
 
 ### Fixed
 
