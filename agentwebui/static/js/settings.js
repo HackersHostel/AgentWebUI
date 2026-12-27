@@ -408,7 +408,7 @@ function Workspaces() {
 
 function Keyboard() {
   const rows = [[`${mod}N`, 'New chat'], [`${mod}K`, 'Search chats, actions and settings'], [`${mod}M`, 'Switch model'], [`${mod}\\`, 'Collapse or expand the sidebar'],
-    ['↵', 'Send, or allow the waiting request'], ['⇧↵', 'New line'], ['Esc', 'Stop the reply, or close the top layer'], ['?', 'Show shortcuts']];
+    ['↵', 'Send'], ['⇧↵', 'New line'], ['Esc', 'Stop the reply, or close the top layer'], ['?', 'Show shortcuts']];
   return html`<${Page} title="Keyboard" sub="Every shortcut, everywhere in the app.">
     <section class="card" style="padding: 4px 16px">${rows.map(([k, d], i) => html`<div class="pr" key=${k} style=${i === 0 ? 'border-top: 0' : ''}>
       <span class="kbd" style="min-width: 52px; text-align: center">${k}</span><span>${d}</span></div>`)}</section>
