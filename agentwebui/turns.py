@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 PERMISSION_TIMEOUT = 600
+WHOLE_INPUT = 100_000  # characters of a command a permission request shows; a tool row shows far fewer
 SaveFile = Callable[[str, str, bytes], dict[str, Any]]  # (name, mime, bytes) -> the stored file
 
 
@@ -35,6 +36,7 @@ class Turn:
         self.task: asyncio.Task[None] | None = None
         self.questions: dict[str, asyncio.Future[str | None]] = {}
         self._clock: dict[int, float] = {}  # id(part) -> when it started
+        self._inputs: dict[str, str] = {}  # tool call id -> its whole input, for a permission request
         self._wake = asyncio.Event()
 
     @property
@@ -164,6 +166,7 @@ class Turn:
                 part[field] = update[field]
         if "rawInput" in update:
             part["input"] = summarize(update["rawInput"])
+            self._inputs[call_id] = summarize(update["rawInput"], WHOLE_INPUT)
         if isinstance(update.get("locations"), list):
             part["locations"] = [str(loc.get("path")) for loc in update["locations"]
                                  if isinstance(loc, dict) and loc.get("path")]
@@ -202,7 +205,8 @@ class Turn:
             "type": "permission", "id": question_id, "state": "waiting",
             "title": str(tool_call.get("title") or tool.get("title") or "The agent wants to act"),
             "kind": str(tool_call.get("kind") or tool.get("kind") or ""),
-            "input": summarize(tool_call["rawInput"], 100_000) if "rawInput" in tool_call else tool.get("input", ""),
+            "input": summarize(tool_call["rawInput"], WHOLE_INPUT) if "rawInput" in tool_call
+            else self._inputs.get(str(tool_call.get("toolCallId")), ""),
             "options": [{"id": str(o.get("optionId")), "name": str(o.get("name") or o.get("optionId")),
                          "kind": str(o.get("kind") or "")} for o in options if isinstance(o, dict)],
             "answer": None, "expires_in": PERMISSION_TIMEOUT})

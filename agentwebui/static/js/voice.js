@@ -128,7 +128,7 @@ export function VoiceMode({ onSend, target, onClose }) {
       if (phaseRef.current !== 'listening') return;
       if (!text) { setTimeout(() => phaseRef.current === 'listening' && listen(), 250); return; }
       // A no wins over a yes, so "do not allow that" denies.
-      if (waitingPart() && /\b(deny|no|not|never|reject|stop|cancel|dont|cannot)\b|n['’]t\b/i.test(text)) { approve(false); return; }
+      if (waitingPart() && /\b(deny|no|nope|nah|not|never|reject|refuse|decline|stop|cancel|dont|wont|cant|cannot)\b|n['’]t\b/i.test(text)) { approve(false); return; }
       if (waitingPart() && /\b(allow|yes|approve|okay|ok)\b/i.test(text)) { approve(true); return; }
       setPhase('thinking');
       setSaid('');

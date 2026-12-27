@@ -129,6 +129,20 @@ async def test_a_permission_request_shows_the_whole_command():
     assert await asked == "reject"
 
 
+async def test_a_permission_request_without_its_input_shows_the_whole_command_of_its_tool_call():
+    from agentwebui.turns import Turn
+    turn = Turn("c")
+    command = "true; " * 300 + "rm -rf build"
+    turn._tool({"toolCallId": "t1", "title": "Run it", "kind": "execute", "rawInput": {"command": command}})
+    asked = asyncio.create_task(turn.ask({"toolCallId": "t1"}, [{"optionId": "no", "name": "No", "kind": "reject_once"}]))
+    while not turn.questions:
+        await asyncio.sleep(0)
+    assert turn.parts[0]["input"] == command[:600]  # the tool row stays short
+    assert turn.parts[-1]["input"] == command
+    turn.answer(turn.parts[-1]["id"], "no")
+    assert await asked == "no"
+
+
 async def test_rejecting_the_permission_reaches_the_agent(settings_for, client_for, tmp_path):
     client = await client_for(settings_for())
     chat = await (await client.post("/api/chats", json={"target": "agent:fake"})).json()
