@@ -33,6 +33,11 @@ function resetTime(value) {
   return date.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+// A last-known meter whose window has reset since: its old numbers no longer say anything.
+function hasReset(meter, stale) {
+  return stale && !!meter.resetsAt && new Date(meter.resetsAt).getTime() <= Date.now();
+}
+
 function meterTone(meter) {
   if (meter.status === 'exceeded' || (Number.isFinite(meter.usedPercent) && meter.usedPercent >= 100)) return 'bad';
   if (meter.status === 'warning' || (Number.isFinite(meter.usedPercent) && meter.usedPercent >= 80)) return 'warn';
@@ -49,7 +54,8 @@ function quotaTone(quota) {
   return tone;
 }
 
-function meterValue(meter) {
+function meterValue(meter, stale = false) {
+  if (hasReset(meter, stale)) return 'Reset since last report';
   if (Number.isFinite(meter.usedPercent)) {
     const reset = resetTime(meter.resetsAt);
     return `${leftPercent(meter)}% left${reset ? ` · resets ${reset}` : ''}`;
@@ -64,18 +70,20 @@ function meterValue(meter) {
   return meter.status || '';
 }
 
-export function quotaSummary(quota) {
+export function quotaSummary(quota, stale = false) {
   const meters = metersOf(quota);
   if (!meters.length) return '';
-  const parts = meters.slice(0, 2).map((meter) => `${meterName(meter, true)} ${leftPercent(meter)}% left`);
+  const parts = meters.slice(0, 2).map((meter) => (
+    `${meterName(meter, true)} ${hasReset(meter, stale) ? 'has reset' : `${leftPercent(meter)}% left`}`));
   if (meters.length > 2) parts.push(`+${meters.length - 2}`);
-  return parts.join(' · ');
+  return `${stale ? 'Last known · ' : ''}${parts.join(' · ')}`;
 }
 
-export function quotaTitle(quota) {
+export function quotaTitle(quota, stale = false) {
   const parts = [];
   for (const pool of quota?.pools || []) {
     for (const meter of pool.meters || []) {
+      if (hasReset(meter, stale)) { parts.push(`${detailName(pool, meter)}: reset since last report`); continue; }
       const bits = [];
       if (Number.isFinite(meter.usedPercent)) {
         bits.push(`${Math.round(meter.usedPercent)}% used`, `${leftPercent(meter)}% left`);
@@ -93,27 +101,28 @@ export function quotaTitle(quota) {
   return parts.join(' · ');
 }
 
-export function QuotaSummary({ quota }) {
-  const summary = quotaSummary(quota);
+export function QuotaSummary({ quota, stale = false }) {
+  const summary = quotaSummary(quota, stale);
   if (!summary) return null;
-  const title = quotaTitle(quota);
-  const tone = quotaTone(quota);
-  return html`<span class=${cx('quota-summary', tone)} title=${title} aria-label=${`Account quota: ${title}`}>
+  const title = quotaTitle(quota, stale);
+  const tone = stale ? '' : quotaTone(quota);
+  const label = stale ? 'Last known account quota' : 'Account quota';
+  return html`<span class=${cx('quota-summary', tone)} title=${`${label}: ${title}`} aria-label=${`${label}: ${title}`}>
     <${Icon} name="gauge" size=${13} />${summary}
   </span>`;
 }
 
-export function QuotaDetails({ quota }) {
+export function QuotaDetails({ quota, stale = false }) {
   const pools = (quota?.pools || []).filter((pool) => (pool.meters || []).some((meter) => meterValue(meter)));
   if (!pools.length) return null;
   return html`<div class="hr"></div>
     <div>
-      <div class="cap" style="margin-bottom: 8px">Account quota</div>
+      <div class="cap" style="margin-bottom: 8px">${stale ? 'Account quota · last known' : 'Account quota'}</div>
       <div class="kv-list">
         ${pools.flatMap((pool) => (pool.meters || []).map((meter) => {
-          const value = meterValue(meter);
+          const value = meterValue(meter, stale);
           if (!value) return null;
-          const tone = meterTone(meter);
+          const tone = stale ? '' : meterTone(meter);
           return html`<div key=${`${pool.poolId}:${meter.meterId}`}>
             <span>${detailName(pool, meter)}</span>
             <span class=${cx(tone && `quota-value ${tone}`)} title=${value}>${value}</span>
@@ -121,7 +130,9 @@ export function QuotaDetails({ quota }) {
         }))}
       </div>
       <p style="margin: 10px 0 0; font-size: 12px; color: var(--tx-3)">
-        Reported by the agent. Reset times are in your local time.
+        ${stale
+          ? 'The agent’s last report; it may have changed since. Reset times are in your local time.'
+          : 'Reported by the agent. Reset times are in your local time.'}
       </p>
     </div>`;
 }
