@@ -43,6 +43,8 @@ change settings or behavior, and its entry says how.
 
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
+- Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
+  login cookie and got the login page.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
 - A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that
