@@ -71,6 +71,10 @@
 .composer textarea { display: block; width: 100%; resize: none; border: 0; outline: none; background: transparent; color: var(--tx); font: inherit; font-size: 15px; line-height: 1.5; padding: 14px 16px 4px; max-height: 220px; }
 .composer.big textarea { font-size: 16px; padding: 18px 18px 4px; }
 .composer textarea::placeholder { color: var(--tx-3); }
+.queue { padding: 10px 10px 8px 16px; border-bottom: 1px solid var(--line); font-size: 13px; max-height: 168px; overflow-y: auto; }
+.queue-head { color: var(--tx-3); font-size: 12px; margin-bottom: 2px; }
+.queue-item { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px 10px; }
 .composer.big .composer-bar { padding: 8px 10px 10px 12px; }
 .composer .attach { border: 1px solid var(--line-2); border-radius: 999px; width: 30px; height: 30px; }

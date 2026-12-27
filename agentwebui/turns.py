@@ -48,10 +48,11 @@ class Turn:
         wake, self._wake = self._wake, asyncio.Event()
         wake.set()
 
-    def finish(self) -> None:
+    def finish(self, following: bool = False) -> None:
+        """End the reply. `following`: a queued message was sent, so another reply is already running."""
         self._close_thought()
         self.done = True
-        self.emit("end")
+        self.emit("end", next=following)
 
     def touch(self, path: str) -> None:
         if path and path not in self.touched:

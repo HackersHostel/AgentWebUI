@@ -192,6 +192,7 @@ function agentState(chat, live) {
 
 async function follow(id, response) {
   let queue = [];
+  let next = false; // a queued message was sent when this reply ended
   let scheduled = false;
   const known = store.get().chat?.id === id ? store.get().chat : store.get().chats.find((chat) => chat.id === id);
   const quotaAgentId = known?.kind === 'agent' ? known.target : null;
@@ -210,8 +211,11 @@ async function follow(id, response) {
         const chat = store.get().chat;
         if (chat?.id === id) store.set({ chat: { ...chat, messages: [...chat.messages, event.message], agent: agentState(chat, live) } });
         live = { ...live, parts: [], error: null, done: true, lastReply: event.message };
+      } else if (event.type === 'queue') {
+        showQueue(id, event.queued);
       } else if (event.type === 'end') {
-        live = { ...live, running: false, waiting: false, following: false };
+        next = !!event.next;
+        live = { ...live, running: next, waiting: false, following: next };
       } else {
         live = fold(live, event);
         if (event.type === 'quota' && quotaAgentId) rememberQuota(quotaAgentId, event.quota);
@@ -233,11 +237,51 @@ async function follow(id, response) {
     // The connection dropped; the reply keeps running on the server and the chat picks it up again on open.
   }
   if (queue.length) flush();
+  if (next) { await resume(id); return; }
   const live = store.get().live[id];
   if (live?.running) {
     setLive(id, { running: false, following: false });
     if (store.get().chat?.id === id) setTimeout(() => openChat(id), 800);
   }
+}
+
+function showQueue(id, queued) {
+  const chat = store.get().chat;
+  if (chat?.id === id) store.set({ chat: { ...chat, queued } });
+}
+
+// Follow the reply to a queued message, which the server started itself.
+async function resume(id) {
+  setLive(id, { running: true, parts: [], error: null, following: true, sentAt: Date.now() });
+  try {
+    await follow(id, await api(`/api/chats/${id}/events`, { raw: true }));
+  } catch {
+    setLive(id, { running: false, following: false });
+    if (store.get().chat?.id === id) openChat(id);
+  }
+}
+
+// Send a message while a reply is running: it waits on the server, which sends it when that reply ends.
+export async function enqueue(id, text, files = []) {
+  try {
+    const response = await api(`/api/chats/${id}/messages`, { method: 'POST', body: { text, files: files.map((f) => f.id), queue: true }, raw: true });
+    if (response.headers.get('Content-Type')?.includes('json')) showQueue(id, (await response.json()).queued);
+    else { // the reply ended just before, so this is the next one already
+      setLive(id, { running: true, parts: [], error: null, following: true, sentAt: Date.now() });
+      follow(id, response);
+    }
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+
+// Take a waiting message back; null when it was sent already.
+export async function unqueue(id, itemId) {
+  try {
+    const item = await api(`/api/chats/${id}/queue/${itemId}`, { method: 'DELETE' });
+    const chat = store.get().chat;
+    if (chat?.id === id) store.set({ chat: { ...chat, queued: (chat.queued || []).filter((i) => i.id !== itemId) } });
+    return item;
+  } catch (e) { toast(e.message); return null; }
 }
 
 // Send a message. A new chat is created first from the home screen's choices (target, folder, the agent's

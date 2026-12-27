@@ -54,6 +54,8 @@ TEMP = web.AppKey("temp", Store)
 PROVIDERS = web.AppKey("providers", Providers)
 AGENTS = web.AppKey("agents", Agents)
 TURNS = web.AppKey("turns", dict)
+QUEUES = web.AppKey("queues", dict)  # chat id → messages waiting for its reply to end; gone on restart
+QUEUE_LIMIT = 20
 TOKEN = web.AppKey("token", str)
 HTTP = web.AppKey("http", aiohttp.ClientSession)
 LOGINS = web.AppKey("logins", dict)
@@ -79,6 +81,7 @@ def create_app(settings: Settings) -> web.Application:
         if agent.models and cached is not None:
             app[STORE].set_agent_options(agent.id, restrict_models(cached, agent.models))
     app[TURNS] = {}
+    app[QUEUES] = {}
     app[LOGINS] = {}
     app[EMBEDS] = {}
     app[TOKEN] = session_token(settings) if settings.password else ""
@@ -107,6 +110,7 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/chats/{id}/clone", clone_chat),
         web.get("/api/search", search),
         web.post("/api/chats/{id}/messages", send_message),
+        web.delete("/api/chats/{id}/queue/{item}", unqueue_message),
         web.post("/api/chats/{id}/retry", retry_reply),
         web.post("/api/chats/{id}/version", show_version),
         web.post("/api/chats/{id}/mode", set_mode),
@@ -508,7 +512,7 @@ async def agent_quota(request: web.Request) -> web.Response:
 def _live(app: web.Application, chat: dict[str, Any]) -> dict[str, Any]:
     turn = app[TURNS].get(chat["id"])
     return {**chat, "running": turn is not None, "waiting": bool(turn and turn.waiting),
-            "temporary": chat["id"].startswith("t")}
+            "temporary": chat["id"].startswith("t"), "queued": list(app[QUEUES].get(chat["id"], []))}
 
 
 async def list_chats(request: web.Request) -> web.Response:
@@ -645,6 +649,7 @@ async def delete_chat(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
     if chat["id"] in request.app[TURNS]:
         return _error(409, "stop the reply first")
+    request.app[QUEUES].pop(chat["id"], None)
     files = _store(request.app, chat["id"]).delete_chat(chat["id"])
     if chat["id"].startswith("t"):  # a temporary chat's files are listed in the main database
         files += request.app[STORE].delete_chat(chat["id"])
@@ -675,7 +680,8 @@ def _attachments(app: web.Application, raw: Any) -> list[dict[str, Any]]:
 
 
 async def send_message(request: web.Request) -> web.StreamResponse:
-    """Send a message. With `edit`, it is a new version of that earlier message: the thread forks there."""
+    """Send a message. With `edit`, it is a new version of that earlier message: the thread forks there. With `queue`,
+    a message sent while a reply is running waits, and is sent when that reply ends."""
     chat = _chat_or_404(request)
     body = await _body(request)
     text = str(body.get("text") or "").strip()
@@ -684,7 +690,15 @@ async def send_message(request: web.Request) -> web.StreamResponse:
         return _error(422, "the message is empty")
     turns = request.app[TURNS]
     if chat["id"] in turns:
-        return _error(409, "a reply is still running in this chat")
+        if not body.get("queue") or body.get("edit") is not None:
+            return _error(409, "a reply is still running in this chat")
+        queue = request.app[QUEUES].setdefault(chat["id"], [])
+        if len(queue) >= QUEUE_LIMIT:
+            return _error(409, f"{QUEUE_LIMIT} messages are waiting already")
+        request.app[STORE].claim_files([f["id"] for f in files], chat["id"])
+        queue.append({"id": secrets.token_hex(8), "text": text, "files": files, "held": False})
+        turns[chat["id"]].emit("queue", queued=list(queue))
+        return web.json_response({"queued": list(queue)})
     store = _store(request.app, chat["id"])
     parent = None
     if body.get("edit") is not None:
@@ -700,6 +714,36 @@ async def send_message(request: web.Request) -> web.StreamResponse:
     if not chat["title"]:
         store.update_chat(chat["id"], title=(text.splitlines()[0] if text else files[0]["name"])[:60])
     return await _stream(request, _start(request.app, chat, user, user))
+
+
+async def unqueue_message(request: web.Request) -> web.Response:
+    """Take a waiting message back. The answer is the message, so the page can put it in the message box."""
+    chat = _chat_or_404(request)
+    queue = request.app[QUEUES].get(chat["id"], [])
+    item = next((i for i in queue if i["id"] == request.match_info["item"]), None)
+    if item is None:
+        return _error(404, "that message was already sent or removed")
+    queue.remove(item)
+    if turn := request.app[TURNS].get(chat["id"]):
+        turn.emit("queue", queued=list(queue))
+    return web.json_response(item)
+
+
+def _send_next(app: web.Application, chat: dict[str, Any], hold: bool) -> bool:
+    """Send the first waiting message, now that a reply ended. After a stop or an error (`hold`) none are sent: they
+    were written for a reply that didn't finish, so they stay until you send them or take them back."""
+    queue = app[QUEUES].get(chat["id"], [])
+    if hold:
+        queue[:] = [{**item, "held": True} for item in queue]
+    item = next((i for i in queue if not i["held"]), None)
+    if item is None:
+        return False
+    queue.remove(item)
+    store = _store(app, chat["id"])
+    user = store.add_message(chat["id"], "user", item["text"], meta={"files": item["files"]} if item["files"] else None)
+    user = next((m for m in store.messages(chat["id"]) if m["id"] == user["id"]), user)
+    _start(app, chat, user, user).emit("queue", queued=list(queue))
+    return True
 
 
 async def retry_reply(request: web.Request) -> web.StreamResponse:
@@ -1251,7 +1295,10 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
         app[TURNS].pop(chat["id"], None)
         saved = next((m for m in store.messages(chat["id"]) if m["id"] == reply["id"]), reply)
         turn.emit("message", message=saved)
-        turn.finish()
+        following = _send_next(app, chat, hold=turn.cancelled or "error" in meta or meta.get("stop_reason") == "cancelled")
+        if app[QUEUES].get(chat["id"]):
+            turn.emit("queue", queued=list(app[QUEUES][chat["id"]]))
+        turn.finish(following)
         if not chat["id"].startswith("t"):
             _notify(app, chat, "failed" if meta.get("error") else "finished")
 

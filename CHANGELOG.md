@@ -19,6 +19,8 @@ change settings or behavior, and its entry says how.
 - A provider menu in the agent bar for agents whose `AGENT_<ID>_PROVIDER` command lists choices, such as Codex
   with multiple model providers. Switching restarts the agent and opens a new chat; existing chats keep their
   original provider.
+- Send messages while a reply is running: they wait above the message box, where you can edit or remove them, and are
+  sent in order when it ends, even with the page closed. After a stop or an error they are held until you send them.
 - Docs for running it on your own computer (a model, an agent, where agents work, how to tell it started and how
   to update), how `.env` is read, what stops it from starting, setting up each agent, what `DATA_DIR` holds, what a
   backup leaves out, and how to restore one. The HTTP API, its events and embed-link signing are in `docs/API.md`,
