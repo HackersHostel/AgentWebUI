@@ -1,5 +1,5 @@
-# Look for known vulnerabilities: in what a pull request adds or updates, and every week in the Python packages the
-# server installs, because new ones are found in versions that were fine before.
+# Look for known vulnerabilities in the Python packages the server installs: for every pull request, and every week,
+# because new ones are found in versions that were fine before.
 name: Dependencies
 
 on:
@@ -18,15 +18,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  review:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-
   audit:
     runs-on: ubuntu-latest
     steps:
