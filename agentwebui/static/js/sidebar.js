@@ -94,6 +94,7 @@ function ProjectRow({ project, open, count, onToggle, onNew }) {
 function ChatRow({ chat, on, live, go }) {
   const menu = useToggle();
   const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(''); // kept here, so a redraw or a new title doesn't replace what you type
   const input = useRef(null);
   useEffect(() => { if (renaming) { input.current?.focus(); input.current?.select(); } }, [renaming]);
   const running = chat.running || live?.running;
@@ -106,7 +107,7 @@ function ChatRow({ chat, on, live, go }) {
   if (renaming) {
     return html`<div class="rename">
       <label class="sr" for=${`rn-${chat.id}`}>Chat title</label>
-      <input id=${`rn-${chat.id}`} ref=${input} class="bare" value=${chat.title}
+      <input id=${`rn-${chat.id}`} ref=${input} class="bare" value=${draft} onInput=${(e) => setDraft(e.target.value)}
         onKeyDown=${(e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') { e.stopPropagation(); finish(false); } }}
         onBlur=${() => finish(true)} />
     </div>`;
@@ -123,7 +124,7 @@ function ChatRow({ chat, on, live, go }) {
     <button class="row-more" ref=${menu.ref} aria-label=${`Actions for ${chat.title || 'New chat'}`} aria-haspopup="menu"
       aria-expanded=${menu.open} onClick=${menu.toggle}><${Icon} name="more" size=${14} /></button>
     ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Chat actions" width=${210}>
-      <${MenuItem} icon="edit" onClick=${() => setRenaming(true)}>Rename<//>
+      <${MenuItem} icon="edit" onClick=${() => { setDraft(chat.title || ''); setRenaming(true); }}>Rename<//>
       <${MenuItem} icon="pin" onClick=${() => pinChat(chat.id, !chat.pinned)}>${chat.pinned ? 'Unpin' : 'Pin'}<//>
       <${MenuItem} icon="layers" onClick=${() => store.set({ overlay: { type: 'move', chat } })}>Move to project…<//>
       <${MenuItem} icon="clone" onClick=${() => cloneChat(chat.id)}>Clone<//>
