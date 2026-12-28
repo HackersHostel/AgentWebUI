@@ -41,7 +41,10 @@ async def new_chat(page, agent: str) -> str:
 
 
 async def show(page, chat: str) -> None:
-    await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
+    async with page.expect_response(lambda response: response.url.endswith(f"/api/chats/{chat}")):
+        await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
+    await page.wait_for_selector(".chat-screen .skeleton", state="detached")  # until then, Enter doesn't send
+    await page.wait_for_selector(".chat-screen .ab")
 
 
 async def say(page, text: str) -> None:
@@ -66,9 +69,10 @@ async def test_opening_a_file_from_a_reply(page):
     await show(page, await new_chat(page, "echo"))
     await say(page, 'Here:\n\n```file name="notes.md"\n# Title\n\n- one\n```\n\n'
                     '```file name="page.html"\n<h1 id="made">Hi</h1>\n```')
+    await page.wait_for_selector(".msg-actions")  # the finished reply replaces the one being written
     await page.click(".msg-ai .filecard:has-text('notes.md') >> text=Open")
     await page.wait_for_selector("[aria-label='notes.md'] h2 >> text=Title")
-    await page.keyboard.press("Escape")
+    await page.click(".dlg [aria-label='Close']")
     await page.wait_for_selector(".dlg", state="detached")
     await page.click(".msg-ai .filecard:has-text('page.html') >> text=Open")
     await page.wait_for_selector("[aria-label='page.html'] pre >> text=<h1 id=\"made\">Hi</h1>")
