@@ -62,7 +62,6 @@ async def test_a_reply_shows_and_is_there_after_switching_chats(page):
     await page.wait_for_selector(".msg-ai >> text=one fish")
 
 
-@pytest.mark.xfail(reason="fixed by #41: remove this mark once that is merged", strict=False)
 async def test_leaving_and_reopening_a_chat_that_is_still_running(page):
     done, running = await new_chat(page, "echo"), await new_chat(page, "slow")
     await show(page, done)
