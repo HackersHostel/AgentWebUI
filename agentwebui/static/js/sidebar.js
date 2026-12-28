@@ -112,9 +112,11 @@ function ChatRow({ chat, on, live, go }) {
         onBlur=${() => finish(true)} />
     </div>`;
   }
+  const title = chat.title || 'New chat';
+  const agent = chat.kind === 'agent' && store.get().config?.agents.find((a) => a.id === chat.target);
   return html`<div class=${cx('row-wrap', menu.open && 'menu-open')}>
     <a class=${cx('nav', on && 'on')} href=${`#/c/${chat.id}`} aria-current=${on ? 'page' : undefined}
-      onClick=${(e) => { e.preventDefault(); go(); }} title=${chat.title || 'New chat'}>
+      onClick=${(e) => { e.preventDefault(); go(); }} title=${agent ? `${title} · ${agent.name}` : title}>
       <span class="row-mark"><${Logo} name=${targetLogo(`${chat.kind}:${chat.target}`, store.get().config)} size=${14} icon=${chat.kind === 'agent' ? 'agent' : 'chat'} /></span>
       <span class="t">${chat.title || 'New chat'}</span>
       ${waiting
