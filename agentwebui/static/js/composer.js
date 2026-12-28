@@ -100,19 +100,24 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
       setFiles(sent);
     }
   };
+  const putBack = (item) => {
+    if (!area.current) { // another chat is open: keep it with this one's unsent text
+      const draft = drafts.get(chat.id);
+      drafts.set(chat.id, [item.text, draft.text].filter(Boolean).join('\n'), [...item.files, ...draft.files]);
+      return;
+    }
+    setText((t) => [item.text, t].filter(Boolean).join('\n'));
+    setFiles((f) => [...item.files, ...f]);
+    area.current.focus();
+  };
   const takeBack = async (item) => {
     const taken = await unqueue(chat.id, item.id);
-    if (!taken) return;
-    setText((t) => [taken.text, t].filter(Boolean).join('\n'));
-    setFiles((f) => [...taken.files, ...f]);
-    area.current?.focus();
+    if (taken) putBack(taken);
   };
+  // `enqueue` names the chat, so the message goes there even if you opened another one meanwhile.
   const sendHeld = async (item) => {
     const taken = await unqueue(chat.id, item.id);
-    if (taken && !await send(taken.text, { target, files: taken.files })) {
-      setText((t) => [taken.text, t].filter(Boolean).join('\n'));
-      setFiles((f) => [...taken.files, ...f]);
-    }
+    if (taken && !await enqueue(chat.id, taken.text, taken.files)) putBack(taken);
   };
   const onKey = (e) => {
     if (slash.length) {
@@ -196,17 +201,19 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
 
 // Messages waiting for the reply to end. After a stop or an error they stay here until you send them or take them back.
 function Queue({ items, running, onEdit, onSend, onRemove }) {
-  const held = !running && items.some((i) => i.held);
-  return html`<div class="queue" role="list" aria-label="Waiting messages">
-    <div class="queue-head">${held ? 'Not sent, because the reply before it stopped' : 'Sent when this reply ends'}</div>
-    ${items.map((item) => html`<div class="queue-item" role="listitem" key=${item.id}>
+  // Held messages stay held while a later reply runs, so the list can have both kinds.
+  const groups = [['Not sent, because the reply before it stopped', items.filter((i) => i.held)],
+    ['Sent when this reply ends', items.filter((i) => !i.held)]].filter(([, list]) => list.length);
+  return html`<div class="queue">${groups.map(([label, list]) => html`<div role="list" aria-label=${label} key=${label}>
+    <div class="queue-head">${label}</div>
+    ${list.map((item) => html`<div class="queue-item" role="listitem" key=${item.id}>
       <span class="queue-text" title=${item.text}>${item.text || item.files.map((f) => f.name).join(', ')}</span>
       ${item.text && item.files.length > 0 && html`<span class="meta">${item.files.length === 1 ? '1 file' : `${item.files.length} files`}</span>`}
       ${!running && html`<button class="btn btn-g btn-sm" onClick=${() => onSend(item)}>Send</button>`}
       <button class="ib" aria-label="Edit waiting message" title="Edit" onClick=${() => onEdit(item)}><${Icon} name="edit" size=${14} /></button>
       <button class="ib" aria-label="Remove waiting message" title="Remove" onClick=${() => onRemove(item)}><${Icon} name="close" size=${14} /></button>
     </div>`)}
-  </div>`;
+  </div>`)}</div>`;
 }
 
 // What the model menu lists: the chat's live options, or for a new chat the agent's cached ones with the draft
