@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
 import hashlib
 import hmac
 import json
@@ -35,6 +36,7 @@ OPEN_PATHS = {"/", "/embed", "/api/health", "/api/session", "/api/login", "/mani
 EMBED_MAX_AGE = 300  # seconds an /embed link may live
 TEXT_INLINE = 200 * 1024  # a text attachment up to this size goes into a model chat as text
 LOGIN_TRIES, LOGIN_WINDOW = 8, 600
+SHORT_MESSAGE = 30  # a first message up to this long stays the chat's title, whatever the agent calls it
 # Shown to a model (with the system prompt) and to an agent (before its first prompt), so a reply can use the
 # page's picker, images and file cards. RICH_REPLIES=false in .env leaves it out.
 RICH_NOTE = """You are talking to a person through AgentWebUI, a chat page that renders Markdown. It also shows:
@@ -70,6 +72,7 @@ def create_app(settings: Settings) -> web.Application:
     for process in app[AGENTS].processes.values():
         process.on_options = app[STORE].set_agent_options
         process.on_quota = app[STORE].set_agent_quota
+        process.on_title = functools.partial(_agent_title, app)
         process.quota = app[STORE].agent_quota(process.spec.id)
         process.quota_stale = process.quota is not None
     for agent in settings.agents:
@@ -663,6 +666,31 @@ async def clone_chat(request: web.Request) -> web.Response:
     return web.json_response(_live(request.app, copy), status=201)  # type: ignore[arg-type]
 
 
+def _first_title(message: dict[str, Any]) -> str:
+    """A new chat's title: the first line of its first message, or the name of the file it brought."""
+    files = (message.get("meta") or {}).get("files") or [{"name": ""}]
+    return (message["content"].splitlines()[0] if message["content"] else files[0]["name"])[:60]
+
+
+def _agent_title(app: web.Application, agent: str, session_id: str, title: str) -> None:
+    """An agent named its session: use that instead of the start of the first message. A title someone typed stays."""
+    title = " ".join(title.split())
+    title = title if len(title) <= 80 else title[:79] + "…"
+    for store in (app[STORE], app[TEMP]):
+        for chat in store.session_chats(agent, session_id):
+            first = next((m for m in store.messages(chat["id"]) if m["role"] == "user"), None)
+            if first is None or chat["title"] != _first_title(first):
+                continue
+            said = " ".join(first["content"].split())
+            # A few words are a title already, and an agent that has no title of its own repeats the prompt.
+            if not title or 0 < len(said) <= SHORT_MESSAGE or title.startswith("<context") \
+                    or said.startswith(title.rstrip("…")):
+                continue
+            store.update_chat(chat["id"], touch=False, title=title)
+            if turn := app[TURNS].get(chat["id"]):
+                turn.emit("title", title=title)
+
+
 def _attachments(app: web.Application, raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
@@ -698,7 +726,7 @@ async def send_message(request: web.Request) -> web.StreamResponse:
     user = store.add_message(chat["id"], "user", text, meta={"files": files} if files else None, parent=parent)
     user = next((m for m in store.messages(chat["id"]) if m["id"] == user["id"]), user)  # with its versions
     if not chat["title"]:
-        store.update_chat(chat["id"], title=(text.splitlines()[0] if text else files[0]["name"])[:60])
+        store.update_chat(chat["id"], title=_first_title(user))
     return await _stream(request, _start(request.app, chat, user, user))
 
 

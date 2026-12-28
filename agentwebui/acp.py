@@ -306,6 +306,7 @@ class AgentProcess:
         self.lock = asyncio.Lock()
         self.on_options: Callable[[str, list[dict[str, Any]]], None] | None = None  # the server caches them
         self.on_quota: Callable[[str, dict[str, Any]], None] | None = None  # the server keeps the last snapshot
+        self.on_title: Callable[[str, str, str], None] | None = None  # (agent id, session id, title)
         self.early: dict[str, list[dict[str, Any]]] = {}  # updates that came before session/new answered
 
     @property
@@ -582,6 +583,9 @@ class AgentProcess:
                                 for c in update.get("availableCommands") or [] if isinstance(c, dict) and c.get("name")]
             if session.turn:
                 session.turn.emit("commands", commands=session.commands)
+        elif kind == "session_info_update":
+            if isinstance(update.get("title"), str) and self.on_title:
+                self.on_title(self.spec.id, str(params.get("sessionId")), update["title"])
         elif session.turn and not session.loading:
             session.turn.apply(update)
 
