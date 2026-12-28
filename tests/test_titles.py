@@ -15,9 +15,9 @@ def echo(monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "echo")
 
 
-async def chat_with(client, text):
+async def chat_with(client, text, files=()):
     chat = await (await client.post("/api/chats", json={"target": "agent:fake"})).json()
-    await events(await client.post(f"/api/chats/{chat['id']}/messages", json={"text": text}))
+    await events(await client.post(f"/api/chats/{chat['id']}/messages", json={"text": text, "files": list(files)}))
     return chat["id"]
 
 
@@ -51,6 +51,24 @@ async def test_titles_that_say_nothing_new_are_left_out(settings_for, client_for
         assert name(client, chat, title) == ASK[:60]
     short = await chat_with(client, "Run date")
     assert name(client, short, "New AgentWebUI session") == "Run date"
+
+
+async def test_the_agent_can_find_a_better_title_later(settings_for, client_for):
+    client = await client_for(settings_for())
+    chat = await chat_with(client, ASK)
+    assert name(client, chat, "Backup problem") == "Backup problem"
+    assert name(client, chat, ASK) == "Backup problem"  # only repeats the prompt
+    assert name(client, chat, "Backup disk is full") == "Backup disk is full"
+    await client.patch(f"/api/chats/{chat}", json={"title": "Backup disk is full"})  # typed, so it stays
+    assert name(client, chat, "Backups fixed") == "Backup disk is full"
+
+
+async def test_a_message_with_only_a_file(settings_for, client_for):
+    client = await client_for(settings_for())
+    file = await (await client.post("/api/files", json={"name": "report.csv", "data": "YSxi"})).json()
+    chat = await chat_with(client, "", [file["id"]])
+    assert name(client, chat, "(see the attached files)") == "report.csv"
+    assert name(client, chat, "Sales by month") == "Sales by month"
 
 
 async def test_a_long_title_is_cut(settings_for, client_for):

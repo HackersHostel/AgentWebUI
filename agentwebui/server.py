@@ -36,6 +36,7 @@ OPEN_PATHS = {"/", "/embed", "/api/health", "/api/session", "/api/login", "/mani
 EMBED_MAX_AGE = 300  # seconds an /embed link may live
 TEXT_INLINE = 200 * 1024  # a text attachment up to this size goes into a model chat as text
 LOGIN_TRIES, LOGIN_WINDOW = 8, 600
+NO_TEXT = "(see the attached files)"  # what an agent gets with files and no message
 SHORT_MESSAGE = 30  # a first message up to this long stays the chat's title, whatever the agent calls it
 # Shown to a model (with the system prompt) and to an agent (before its first prompt), so a reply can use the
 # page's picker, images and file cards. RICH_REPLIES=false in .env leaves it out.
@@ -61,6 +62,7 @@ HTTP = web.AppKey("http", aiohttp.ClientSession)
 LOGINS = web.AppKey("logins", dict)
 ASSETS = web.AppKey("assets", str)
 EMBEDS = web.AppKey("embeds", dict)  # nonce → expiry of every /embed link already used
+TITLES = web.AppKey("titles", dict)  # chat id → the title its agent gave it, which the agent may replace
 
 
 def create_app(settings: Settings) -> web.Application:
@@ -84,6 +86,7 @@ def create_app(settings: Settings) -> web.Application:
     app[TURNS] = {}
     app[LOGINS] = {}
     app[EMBEDS] = {}
+    app[TITLES] = {}
     app[TOKEN] = session_token(settings) if settings.password else ""
     app[ASSETS] = _assets_version()
     app.cleanup_ctx.append(_lifetime)
@@ -618,6 +621,7 @@ async def update_chat(request: web.Request) -> web.Response:
     fields: dict[str, Any] = {}
     if "title" in body:
         fields["title"] = str(body.get("title") or "").strip()[:200]
+        request.app[TITLES].pop(chat["id"], None)
     for flag in ("pinned", "archived"):
         if flag in body:
             fields[flag] = 1 if body[flag] else 0
@@ -653,6 +657,7 @@ async def delete_chat(request: web.Request) -> web.Response:
         files += request.app[STORE].delete_chat(chat["id"])
     for file_id in files:
         _blob(request.app, file_id).unlink(missing_ok=True)
+    request.app[TITLES].pop(chat["id"], None)
     return web.Response(status=204)
 
 
@@ -673,19 +678,21 @@ def _first_title(message: dict[str, Any]) -> str:
 
 
 def _agent_title(app: web.Application, agent: str, session_id: str, title: str) -> None:
-    """An agent named its session: use that instead of the start of the first message. A title someone typed stays."""
+    """An agent named its session: use that instead of the start of the first message. The agent may find
+    a better one later. A title someone typed stays."""
     title = " ".join(title.split())
     title = title if len(title) <= 80 else title[:79] + "…"
     for store in (app[STORE], app[TEMP]):
         for chat in store.session_chats(agent, session_id):
             first = next((m for m in store.messages(chat["id"]) if m["role"] == "user"), None)
-            if first is None or chat["title"] != _first_title(first):
+            if first is None or chat["title"] not in (_first_title(first), app[TITLES].get(chat["id"])):
                 continue
-            said = " ".join(first["content"].split())
+            said = " ".join((first["content"] or NO_TEXT).split())
             # A few words are a title already, and an agent that has no title of its own repeats the prompt.
-            if not title or 0 < len(said) <= SHORT_MESSAGE or title.startswith("<context") \
+            if not title or 0 < len(first["content"]) <= SHORT_MESSAGE or title.startswith("<context") \
                     or said.startswith(title.rstrip("…")):
                 continue
+            app[TITLES][chat["id"]] = title
             store.update_chat(chat["id"], touch=False, title=title)
             if turn := app[TURNS].get(chat["id"]):
                 turn.emit("title", title=title)
@@ -1176,7 +1183,7 @@ def _agent_blocks(app: web.Application, process: AgentProcess, session: Session,
         else:
             blocks.append({"type": "resource_link", "uri": uri, "name": file["name"], "mimeType": file["mime"],
                            "size": file["size"]})
-    blocks.append({"type": "text", "text": message["content"] or "(see the attached files)"})
+    blocks.append({"type": "text", "text": message["content"] or NO_TEXT})
     return blocks
 
 
