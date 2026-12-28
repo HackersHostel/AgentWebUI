@@ -202,6 +202,13 @@ The image is published as `ghcr.io/hackershostel/agentwebui`, for amd64 and arm6
 | `slim`, `X.Y.Z-slim`, `X.Y-slim` | The same without agents or Node.js: model providers only, and much smaller |
 | `edge`, `edge-slim` | The newest `main`, rebuilt on every merge |
 
+To check that this repository built the image you have, with the [GitHub CLI](https://cli.github.com) (images published
+before this was added have no attestation):
+
+```bash
+gh attestation verify oci://ghcr.io/hackershostel/agentwebui:latest --repo HackersHostel/AgentWebUI
+```
+
 With Caddy in front for HTTPS, using the compose file in this repository. Set `PASSWORD` and your providers in `.env`;
 the agents are already installed in the image.
 

@@ -25,6 +25,7 @@ change settings or behavior, and its entry says how.
   and the README shows screenshots again.
 - Docs for which models count as local: the engines that are recognised, how an address is classed,
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
+- Signed attestations for the published Docker images: `gh attestation verify` shows that this repository built them.
 
 ### Changed
 
