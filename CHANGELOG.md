@@ -43,6 +43,7 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- The model picker's buttons stay in view when an agent lists many models. Before, they were cut off.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
   tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
