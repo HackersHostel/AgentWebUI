@@ -367,7 +367,7 @@ class AgentProcess:
         was_stale = self.quota_stale
         changed = snapshot != self.quota
         self.quota = snapshot
-        self.quota_stale = False
+        self.quota_stale = not self.running  # the agent may have stopped right after it answered
         if changed or was_stale:
             if self.on_quota:
                 self.on_quota(self.spec.id, snapshot)

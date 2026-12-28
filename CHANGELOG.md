@@ -45,6 +45,8 @@ change settings or behavior, and its entry says how.
   its Deny button had focus, and when nothing on the page had focus.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
+- An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
+  current.
 - A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that
   anything was missing.
 
