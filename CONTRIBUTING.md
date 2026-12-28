@@ -90,8 +90,15 @@ These keep AgentWebUI small and predictable. A pull request that breaks one will
 
 CI runs the suite on Python 3.11 to 3.14 for every pull request, and it must pass before merging.
 
-The client has no automated tests. Try your change by hand in a Chromium browser and in Safari or Firefox, at desktop
-and phone widths, and put before and after screenshots in the pull request.
+`tests/test_browser.py` opens the page in Chromium. It is skipped until you install Playwright:
+
+```bash
+.venv/bin/pip install -e '.[dev,browser]' && .venv/bin/playwright install chromium
+.venv/bin/pytest tests/test_browser.py
+```
+
+It covers only sending messages and switching chats. Try your change by hand too, in a Chromium browser and in Safari
+or Firefox, at desktop and phone widths, and put before and after screenshots in the pull request.
 
 ## Code style
 

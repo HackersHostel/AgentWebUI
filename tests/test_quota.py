@@ -136,6 +136,23 @@ async def test_a_failed_quota_read_marks_the_last_snapshot_stale(settings_for, c
     assert _used(body["quota"]) == 14 and body["quotaStale"] is True
 
 
+async def test_a_quota_answered_just_before_the_agent_stops_is_stale(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_QUOTA", "1")
+    client = await client_for(settings_for())
+    process = client.app[AGENTS].get("fake")
+    await process.start()
+    ask = process.rpc.request
+
+    async def answer_then_stop(*args, **kwargs):
+        raw = await ask(*args, **kwargs)
+        process.rpc.close()
+        return raw
+
+    monkeypatch.setattr(process.rpc, "request", answer_then_stop)
+    await process.refresh_quota()
+    assert not process.running and _used(process.quota) == 14 and process.quota_stale is True
+
+
 async def test_an_idle_agent_still_stops_while_its_quota_is_polled(settings_for, client_for, monkeypatch):
     monkeypatch.setenv("FAKE_QUOTA", "1")
     client = await client_for(settings_for(agent_idle_minutes=0.01))

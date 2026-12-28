@@ -27,11 +27,13 @@ change settings or behavior, and its entry says how.
   and the README shows screenshots again.
 - Docs for which models count as local: the engines that are recognised, how an address is classed,
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
+- Signed attestations for the published Docker images: `gh attestation verify` shows that this repository built them.
 
 ### Changed
 
 - A reply's thinking and tool calls that follow each other fold into one block, closed until you open it. Text,
   plans and permission questions stay in view.
+- A title you are typing in the sidebar stays when the chat list refreshes. Before, the old title replaced it.
 - The Python package, the command, the systemd service and the install script's paths are all named `agentwebui`:
   run `agentwebui` (and `agentwebui backup`), and the install script uses `/opt/agentwebui`, `/etc/agentwebui` and
   `/var/lib/agentwebui`. Browser settings, sign-ins and `.env` settings are unchanged. Docker setups need nothing: the
@@ -47,10 +49,16 @@ change settings or behavior, and its entry says how.
   tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
+- Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
+  login cookie and got the login page.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
+- An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
+  current.
 - A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that
   anything was missing.
+- Switching to a chat whose reply is still running, or switching chats with the side panel open, no longer stops
+  every chat from showing until a reload.
 
 ## [0.3.0] - 2026-10-25
 

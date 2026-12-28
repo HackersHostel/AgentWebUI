@@ -34,8 +34,9 @@ export function ChatScreen() {
   if (chat.missing) return html`<${SystemState} kind="missing" />`;
   if (chat.error) return html`<${SystemState} kind="error" detail=${chat.error} />`;
   const onScroll = (e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
-  const messages = chat.messages || [];
-  const showLive = live && (live.running || live.error) && live.parts;
+  // While loading, only the chat's id is known. Replies and the panel need its kind and target too.
+  const messages = (!chat.loading && chat.messages) || [];
+  const showLive = !chat.loading && live && (live.running || live.error) && live.parts;
   const lastReal = messages.reduce((n, m, i) => (m.role === 'note' ? n : i), -1);
   return html`<div class="chat-screen">
     <${ChatHeader} chat=${chat} live=${live} />
@@ -60,7 +61,7 @@ export function ChatScreen() {
           </div>
         </div>
       </div>
-      ${inspector && html`<${Inspector} chat=${chat} live=${live} tab=${inspector} />`}
+      ${inspector && !chat.loading && html`<${Inspector} chat=${chat} live=${live} tab=${inspector} />`}
     </div>
     <div class="sr" aria-live="polite">${announce}</div>
   </div>`;
