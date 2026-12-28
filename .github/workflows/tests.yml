@@ -1,17 +1,19 @@
 # Run the tests on every pull request and on every push to main, on the oldest and newest supported Pythons and
-# those between.
+# those between. The Docker workflow runs them too, before it publishes an image.
 name: Tests
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Called from another workflow, github.workflow is the caller's name: the prefix keeps this from cancelling it.
+  group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
