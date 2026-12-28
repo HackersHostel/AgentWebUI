@@ -2,8 +2,8 @@
    chat column 760, page padding 40 desktop / 16 phone. */
 
 #root { zoom: var(--zoom, 1); height: calc(100dvh / var(--zoom, 1)); }
-.skip { position: absolute; left: 8px; top: -40px; z-index: 70; padding: 8px 12px; border-radius: 8px; background: var(--bg-elev); box-shadow: var(--shadow); color: var(--tx); text-decoration: none; font-size: 13px; }
-.skip:focus { top: 8px; }
+.skip { position: absolute; left: 8px; top: -40px; z-index: 70; padding: 8px 12px; border-radius: 8px; background: var(--bg-elev); color: var(--tx); text-decoration: none; font-size: 13px; }
+.skip:focus { top: 8px; box-shadow: var(--shadow); }
 .phone-only { display: none !important; }
 
 /* shell */
