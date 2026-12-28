@@ -44,6 +44,11 @@ def test_environment_wins_and_a_public_host_needs_a_password(tmp_path):
     with pytest.raises(config.ConfigError, match="PASSWORD"):
         config.load(env, environ={"HOST": "0.0.0.0"})
     assert config.load(env, environ={"HOST": "0.0.0.0", "PASSWORD": "pw"}).host == "0.0.0.0"
+    settings = config.load(env, environ={"HOST": "0.0.0.0", "PROXY_AUTH": "Chat.example.com, other.example.com"})
+    assert settings.host == "0.0.0.0" and settings.proxy_auth == ("chat.example.com", "other.example.com")
+    for value in ("true", "false", "https://chat.example.com", "chat.example.com:8443", "*"):
+        with pytest.raises(config.ConfigError, match="PROXY_AUTH"):
+            config.load(env, environ={"HOST": "0.0.0.0", "PROXY_AUTH": value})
 
 
 async def test_models_are_listed_from_the_provider(settings_for, client_for, fake_openai):
@@ -267,6 +272,16 @@ async def test_cross_site_and_non_json_writes_are_refused(settings_for, client_f
     assert (await client.post("/api/chats", data="target=agent:fake",
                               headers={"Content-Type": "text/plain"})).status == 415
     assert (await client.get("/api/chats", headers={"Host": "evil.test"})).status == 403
+
+
+async def test_behind_a_proxy_that_signs_people_in_only_its_host_names_work(settings_for, client_for):
+    client = await client_for(settings_for(proxy_auth=("chat.example.com",)))
+    for host in ("chat.example.com", "Chat.example.com:8443", "localhost:3000"):
+        assert (await client.get("/api/chats", headers={"Host": host})).status == 200
+    for host in ("evil.test", "chat.example.com.evil.test"):  # a page that points its own name at this server
+        assert (await client.get("/api/chats", headers={"Host": host})).status == 403
+    assert (await client.post("/api/chats", json={"target": "agent:fake"},
+                              headers={"Host": "chat.example.com", "Origin": "https://evil.test"})).status == 403
 
 
 async def test_search_finds_titles_and_message_text(settings_for, client_for, fake_openai):

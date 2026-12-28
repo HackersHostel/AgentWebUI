@@ -25,6 +25,8 @@ change settings or behavior, and its entry says how.
   including spend by other Codex sessions.
 - `AGENT_<ID>_LOGO`: an agent's own logo, from a file or an `https://` address. Pointing at an agent chat in the sidebar
   also shows the agent's name.
+- `PROXY_AUTH=chat.example.com`: behind a proxy that signs people in, the server listens on any `HOST` without a
+  `PASSWORD` of its own, and answers only that host name and localhost.
 - A provider menu in the agent bar for agents whose `AGENT_<ID>_PROVIDER` command lists choices, such as Codex
   with multiple model providers. Switching restarts the agent and opens a new chat; existing chats keep their
   original provider.

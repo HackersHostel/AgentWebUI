@@ -307,9 +307,11 @@ def _client_ip(request: web.Request) -> str:
 @web.middleware
 async def guard(request: web.Request, handler):
     settings = request.app[SETTINGS]
-    if not settings.password and not is_loopback(request.host.rsplit(":", 1)[0].strip("[]")):
-        # Without a password only this machine may talk to us; this also refuses DNS-rebinding pages.
-        return _error(403, "this server only answers on localhost")
+    host = request.host.rsplit(":", 1)[0].strip("[]").lower()
+    if not settings.password and not is_loopback(host) and host not in settings.proxy_auth:
+        # Without a password only this machine and a proxy that signs people in may talk to us; this also refuses
+        # DNS-rebinding pages.
+        return _error(403, "this server only answers on localhost" + (" and the host names in PROXY_AUTH" if settings.proxy_auth else ""))
     if request.method not in ("GET", "HEAD"):
         origin = request.headers.get("Origin")
         if origin and origin.split("://", 1)[-1] != request.host:
