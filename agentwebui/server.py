@@ -36,6 +36,7 @@ COOKIE = "awl_session"
 CANCEL_GRACE = 15
 TASK_GRACE = 3  # seconds an agent gets to go on after a background task, before the webhook hears of the task
 OPEN_PATHS = {"/", "/embed", "/api/health", "/api/session", "/api/login", "/manifest.webmanifest", "/brand/logo"}
+FOLDER_TIMEOUT = 3  # seconds FOLDER_COMMAND may take
 EMBED_MAX_AGE = 300  # seconds an /embed link may live
 TEXT_INLINE = 200 * 1024  # a text attachment up to this size goes into a model chat as text
 LOGIN_TRIES, LOGIN_WINDOW = 8, 600
@@ -119,6 +120,7 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/login", login),
         web.post("/api/logout", logout),
         web.get("/api/config", config),
+        web.get("/api/folder", new_chat_folder),
         web.get("/api/agents/{id}/options", agent_options),
         web.get("/api/agents/{id}/logo", agent_logo),
         web.post("/api/agents/{id}/provider", switch_agent_provider),
@@ -464,8 +466,31 @@ async def config(request: web.Request) -> web.Response:
                   "accent": settings.brand_accent, "theme": settings.brand_theme},
         "lock_model": settings.lock_model,
         "lock_folder": settings.lock_folder,
+        "folder_command": bool(settings.folder_command) and not settings.lock_folder,
         "version": __version__,
     })
+
+
+async def new_chat_folder(request: web.Request) -> web.Response:
+    """The folder FOLDER_COMMAND prints now, or "" when it fails or names one this server doesn't share."""
+    settings = request.app[SETTINGS]
+    folder = ""
+    if settings.folder_command and not settings.lock_folder:
+        try:
+            process = await asyncio.create_subprocess_exec(*settings.folder_command, stdin=asyncio.subprocess.DEVNULL,
+                                                           stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            try:
+                out, _ = await asyncio.wait_for(process.communicate(), FOLDER_TIMEOUT)
+                folder = os.path.expanduser(out.decode("utf-8", "replace").strip())
+            except TimeoutError:
+                process.kill()
+                await process.wait()
+                log.warning("FOLDER_COMMAND took longer than %s s", FOLDER_TIMEOUT)
+        except OSError as exc:
+            log.warning("FOLDER_COMMAND: %s", exc)
+    if not os.path.isabs(folder) or not os.path.isdir(folder) or not settings.allowed(folder):
+        folder = ""
+    return web.json_response({"folder": folder and str(Path(folder).resolve())})
 
 
 async def _agent_provider(agent: Agent) -> dict[str, Any] | None:
