@@ -10,6 +10,8 @@ change settings or behavior, and its entry says how.
 
 - `AGENT_<ID>_MODE`: new chats with that agent start in this mode (its id or name, e.g. "Accept all edits") instead of
   the agent's own default.
+- **Open** on a file a reply hands you: Markdown is shown rendered and any other text as it is, HTML included, with Copy
+  and Download.
 - Account quota from ACP agents: when an agent advertises `quota` (Codex does for ChatGPT subscriptions), the
   agent bar shows the remaining percentages and Context lists each meter with its reset time. The quota refreshes
   when the agent starts, when it reports an update, and after a reply. The last snapshot is kept across restarts

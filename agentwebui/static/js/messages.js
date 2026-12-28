@@ -3,7 +3,7 @@ import { html, useState, useMemo, useEffect, useRef, store, useStore, cx, copyTe
   size, isImage, fileUrl, rawUrl, saveFile, navigate, api, toast } from './lib.js';
 import { Icon } from './icons.js';
 import { Logo, targetLogo, agentLogo } from './logos.js';
-import { Menu, MenuItem, MenuSep, useToggle } from './ui.js';
+import { Dialog, Menu, MenuItem, MenuSep, useToggle } from './ui.js';
 import { parse, highlight } from './markdown.js';
 import { Choices } from './choices.js';
 import { ReadAloud, canSpeak } from './voice.js';
@@ -223,6 +223,17 @@ const EXT = { python: 'py', py: 'py', javascript: 'js', js: 'js', typescript: 't
 const extFor = (lang) => EXT[(lang || '').toLowerCase()] || 'txt';
 
 // An image, recording or file an agent sent or named, or a file a model wrote out in a ```file block.
+// A file from a reply, opened on the page. Markdown is drawn like a reply; anything else, HTML included, stays text.
+export function FileView({ name, mime, text, onClose }) {
+  return html`<${Dialog} onClose=${onClose} label=${name} width=${860} class="lightbox">
+    <div class="lb-head"><span class="g">${name}</span>
+      <button class="btn btn-g btn-sm" onClick=${() => copyText(text)}><${Icon} name="copy" size=${14} />Copy</button>
+      <button class="btn btn-g btn-sm" onClick=${() => saveFile(name, text, mime)}><${Icon} name="download" size=${14} />Download</button>
+      <button class="ib" aria-label="Close" onClick=${onClose} data-autofocus><${Icon} name="close" /></button></div>
+    <div class="lb-text" tabindex="0">${/\.(md|markdown)$/i.test(name) ? html`<${Markdown} text=${text} />` : html`<pre>${text}</pre>`}</div>
+  <//>`;
+}
+
 export function FileCard({ name, mime, size: bytes, url, download, path, text, chat }) {
   const [blobUrl, setBlobUrl] = useState(null);
   useEffect(() => {
@@ -245,6 +256,7 @@ export function FileCard({ name, mime, size: bytes, url, download, path, text, c
       <span class="fc-t"><span>${name}</span><span class="meta">${[mime && mime.split(';')[0], bytes != null && size(bytes), path && relTo(path, chat?.cwd || '') !== name && relTo(path, chat?.cwd || '')].filter(Boolean).join(' · ')}</span></span>
       ${inFiles && html`<button class="btn btn-g btn-sm hide-sm" onClick=${() => navigate(`#/files?file=${encodeURIComponent(path)}`)}><${Icon} name="folder-open" size=${14} />Show in files</button>`}
       ${href && kind === 'file' && text == null && html`<a class="btn btn-g btn-sm" href=${href} target="_blank" rel="noopener">Open</a>`}
+      ${text != null && kind === 'file' && html`<button class="btn btn-g btn-sm" onClick=${() => store.set({ overlay: { type: 'text', name, mime, text } })}>Open</button>`}
       ${text != null ? html`<button class="btn btn-sm" onClick=${save}><${Icon} name="download" size=${14} />Download</button>`
         : html`<a class="btn btn-sm" href=${download || href} download=${name}><${Icon} name="download" size=${14} />Download</a>`}
     </div>

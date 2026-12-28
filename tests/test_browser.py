@@ -62,6 +62,19 @@ async def test_a_reply_shows_and_is_there_after_switching_chats(page):
     await page.wait_for_selector(".msg-ai >> text=one fish")
 
 
+async def test_opening_a_file_from_a_reply(page):
+    await show(page, await new_chat(page, "echo"))
+    await say(page, 'Here:\n\n```file name="notes.md"\n# Title\n\n- one\n```\n\n'
+                    '```file name="page.html"\n<h1 id="made">Hi</h1>\n```')
+    await page.click(".msg-ai .filecard:has-text('notes.md') >> text=Open")
+    await page.wait_for_selector("[aria-label='notes.md'] h2 >> text=Title")
+    await page.keyboard.press("Escape")
+    await page.wait_for_selector(".dlg", state="detached")
+    await page.click(".msg-ai .filecard:has-text('page.html') >> text=Open")
+    await page.wait_for_selector("[aria-label='page.html'] pre >> text=<h1 id=\"made\">Hi</h1>")
+    assert await page.query_selector("#made") is None
+
+
 async def test_leaving_and_reopening_a_chat_that_is_still_running(page):
     done, running = await new_chat(page, "echo"), await new_chat(page, "slow")
     await show(page, done)
