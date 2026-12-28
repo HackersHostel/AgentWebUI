@@ -55,6 +55,8 @@ async def page(settings_for, aiohttp_server, tmp_path):
     error that nothing in the client caught fails the test."""
     agents = tuple(Agent(mode, mode.title(), ("env", f"FAKE_MODE={mode}", sys.executable, FAKE_AGENT), str(tmp_path))
                    for mode in ("echo", "slow", "full"))
+    agents += (Agent("options", "Options", ("env", "FAKE_MODE=echo", "FAKE_CONFIG=options", sys.executable, FAKE_AGENT),
+                     str(tmp_path)),)
     server = await aiohttp_server(create_app(replace(settings_for(), agents=agents)))
     async with playwright.async_playwright() as p:
         browser = await p.chromium.launch()
@@ -343,3 +345,17 @@ async def test_a_waiting_message_can_replace_the_reply(page):
     await page.wait_for_selector(".msg-user >> text=two")
     await page.wait_for_selector(".queue", state="detached")
     await page.wait_for_selector("[aria-label='Stop reply']")
+
+
+async def test_a_new_chat_runs_with_the_model_its_bar_shows(page):
+    await show(page, await new_chat(page, "options"))
+    await say(page, "change model")  # to Sonnet, in this chat and not as this browser's choice for new ones
+    await page.wait_for_selector(".msg-ai >> text=change model")
+    await page.reload()  # the page learns an agent's last choice when it loads
+    await page.wait_for_selector("#composer")
+    await page.keyboard.press("Control+k")
+    await page.fill("#cq", "New chat with Options")
+    await page.keyboard.press("Enter")
+    await page.wait_for_selector(".home >> text=Sonnet")
+    await say(page, "which one")
+    await page.wait_for_selector(".msg-ai >> text=which one [sonnet]")
