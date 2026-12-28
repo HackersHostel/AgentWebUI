@@ -1,5 +1,5 @@
 // The composer (Main, Home, ChatMore, Agent chat and Agent blocks boards): Send turns into Stop while a reply runs.
-import { html, useState, useRef, useEffect, useLayoutEffect, store, useStore, cx, basename, providerGradient, AGENT_GRADIENT, local, toast, api } from './lib.js';
+import { html, useState, useRef, useEffect, useLayoutEffect, store, useStore, cx, basename, providerGradient, AGENT_GRADIENT, local, drafts, toast, api } from './lib.js';
 import { Icon } from './icons.js';
 import { Logo, targetLogo, agentLogo, modelLogo } from './logos.js';
 import { Menu, MenuItem, MenuHead, MenuSep, useToggle } from './ui.js';
@@ -24,8 +24,8 @@ export function TargetButton({ value, onClick, big }) {
 
 export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAgentConfig, project, onProject, temporary, big = false, live }) {
   const { config, prefs, projects } = useStore((s) => ({ config: s.config, prefs: s.chatPrefs, projects: s.projects }));
-  const [text, setText] = useState(() => (chat ? '' : store.get().draftText || ''));
-  const [files, setFiles] = useState([]);
+  const [text, setText] = useState(() => (chat ? drafts.get(chat.id).text : store.get().draftText || ''));
+  const [files, setFiles] = useState(() => (chat ? drafts.get(chat.id).files : []));
   const [busy, setBusy] = useState([]);
   const [dragging, setDragging] = useState(false);
   const [hotCommand, setHotCommand] = useState(0);
@@ -60,6 +60,8 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     };
   }, []);
   useEffect(() => { if (!chat) store.set({ draftText: text }); }, [text]);
+  // A layout effect, so the last change is kept even when the chat is left right after it.
+  useLayoutEffect(() => { if (chat && !chat.temporary) drafts.set(chat.id, text, files); }, [text, files]);
 
   async function attachFiles(list) {
     for (const file of list) {
@@ -91,7 +93,12 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     setFiles([]);
     if (!chat) store.set({ draftText: '' });
     const ok = await send(message, { target, cwd: isAgent ? cwd : undefined, files: sent, config: isAgent ? agentConfig : undefined, project, temporary });
-    if (!ok) { setText(message); setFiles(sent); }
+    if (!ok) {
+      // You may be in another chat by now, where this composer can't show the message again.
+      if (chat && !chat.temporary && !area.current) drafts.set(chat.id, message, sent);
+      setText(message);
+      setFiles(sent);
+    }
   };
   const onKey = (e) => {
     if (slash.length) {

@@ -101,6 +101,20 @@ export const local = {
   },
 };
 
+// A chat's unsent message and attachments, kept in this tab: they survive switching chats and a reload.
+export const drafts = {
+  get(id) {
+    try { return { text: '', files: [], ...JSON.parse(sessionStorage.getItem(`awl.draft.${id}`)) }; }
+    catch { return { text: '', files: [] }; }
+  },
+  set(id, text, files = []) {
+    try {
+      if (text || files.length) sessionStorage.setItem(`awl.draft.${id}`, JSON.stringify({ text, files }));
+      else sessionStorage.removeItem(`awl.draft.${id}`);
+    } catch { /* not kept */ }
+  },
+};
+
 let toastId = 0;
 export function toast(text, { action, onAction, ms } = {}) {
   const id = ++toastId;
