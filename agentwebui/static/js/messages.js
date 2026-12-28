@@ -10,7 +10,7 @@ import { ReadAloud, canSpeak } from './voice.js';
 import { answer, retry, describeTarget, openPicker, switchModel, send, showVersion } from './actions.js';
 
 // A path an agent names, as a URL the server serves from the chat's folder.
-export const localUrl = (chat, path, download) => `/api/chats/${chat.id}/local?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`;
+export const localUrl = (chat, path, download) => `api/chats/${chat.id}/local?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`;
 const relTo = (path, cwd) => (cwd && path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path);
 
 function Versions({ chat, message, disabled }) {

@@ -239,6 +239,10 @@ docker exec -it agentwebui claude       # sign Claude Code in once
 The image sets `HOST`, `PORT`, `DATA_DIR`, `WORKSPACE_DIR` and `FILES_ROOTS` for the container, and those win over the
 same lines in the mounted `.env`. Set `TRUST_PROXY=true` only when a proxy sits in front, as the compose file does.
 
+A proxy can also serve the page under a path, such as `https://example.com/agents/`. It has to remove the path before
+it passes a request on, as nginx does with `location /agents/ { proxy_pass http://127.0.0.1:3000/; }`, and the address
+needs the slash at the end.
+
 ### Keep it safe
 
 Whoever has the password can make an agent run commands on the server, as the app's user.
