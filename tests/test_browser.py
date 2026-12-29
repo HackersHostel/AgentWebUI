@@ -43,6 +43,21 @@ async def new_chat(page, agent: str) -> str:
 PICK = 'Which one?\n```choices\n{"question": "Which one?", "options": ["A", "B"]}\n```'
 
 
+async def test_a_question_in_another_chat_pops_up_as_a_question(page):
+    chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, chat)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.fill("#composer", PICK)
+    # Send and leave at once, before the reply ends.
+    await page.evaluate("""id => {
+        document.querySelector('#composer').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        location.hash = `#/c/${id}`;
+    }""", other)
+    await page.wait_for_selector(".toast:has(.flag.question) >> text=asked you a question")
+    await page.click(".toast >> text=Open")
+    await page.wait_for_selector(".ask >> text=Which one?")
+
+
 async def test_a_question_is_flagged_until_you_answer_or_clear_it(page):
     chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
     await show(page, chat)

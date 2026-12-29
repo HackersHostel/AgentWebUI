@@ -1275,6 +1275,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
         if turn.cancelled:
             meta["stop_reason"] = "cancelled"
         meta["seconds"] = turn.seconds
+        if _asks(turn.text):
+            meta["asks"] = True
         reply = store.add_message(chat["id"], "assistant", turn.text, turn.parts, meta, parent=message["id"])
         store.update_chat(chat["id"], touch=False, asks=int(_asks(turn.text)))
         app[TURNS].pop(chat["id"], None)
@@ -1282,11 +1284,13 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
         turn.emit("message", message=saved)
         turn.finish()
         if not chat["id"].startswith("t"):
-            _notify(app, chat, "failed" if meta.get("error") else "finished")
+            asks = (store.get_chat(chat["id"]) or {}).get("asks")
+            _notify(app, chat, "failed" if meta.get("error") else "waiting" if asks else "finished")
 
 
 def _notify(app: web.Application, chat: dict[str, Any], what: str) -> None:
-    """Tell NOTIFY_WEBHOOK (Slack, Teams, ntfy or any URL) that a reply finished or failed. Never waits."""
+    """Tell NOTIFY_WEBHOOK (Slack, Teams, ntfy or any URL) that a reply finished, failed or waits for the person.
+    Never waits itself."""
     url = app[SETTINGS].notify_webhook
     if not url:
         return
