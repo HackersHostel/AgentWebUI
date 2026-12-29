@@ -371,7 +371,7 @@ class AgentProcess:
                 result = await self.rpc.request("initialize", {
                     "protocolVersion": PROTOCOL_VERSION,
                     "clientCapabilities": {"fs": {"readTextFile": True, "writeTextFile": True}, "terminal": False,
-                                           "session": {"promptSuggestions": {}}},
+                                           **({"session": {"promptSuggestions": {}}} if self.spec.suggestions else {})},
                     "clientInfo": {"name": "agentwebui", "version": __version__}}, timeout=60)
             except (RpcError, TimeoutError) as exc:
                 await self.stop()
@@ -580,7 +580,7 @@ class AgentProcess:
     async def suggestion(self, session_id: str) -> str:
         """The next message the agent suggests. It can come a moment after the reply, so this waits for it."""
         session = self.sessions.get(session_id) if self.running else None
-        if session is None or session.turn:
+        if session is None or session.turn or not self.spec.suggestions:
             return ""
         try:
             await asyncio.wait_for(session.suggested.wait(), SUGGESTION_WAIT)
@@ -630,7 +630,7 @@ class AgentProcess:
             self._cache(session)
             if session.turn:
                 session.turn.emit("config", config=session.config, modes=session.modes)
-        elif kind == "prompt_suggestions_update":
+        elif kind == "prompt_suggestions_update" and self.spec.suggestions:
             session.suggest(update.get("suggestions"))
         elif kind == "available_commands_update":
             session.commands = [{"name": str(c.get("name")), "description": str(c.get("description") or ""),

@@ -53,7 +53,7 @@ async def test_the_sidebar_can_be_resized(page):
 async def page(settings_for, aiohttp_server, tmp_path):
     """The home page, open in Chromium, with an agent that echoes, one that never finishes and one that asks. An
     error that nothing in the client caught fails the test."""
-    agents = tuple(Agent(mode, mode.title(), ("env", f"FAKE_MODE={mode}", sys.executable, FAKE_AGENT), str(tmp_path))
+    agents = tuple(Agent(mode, mode.title(), ("env", f"FAKE_MODE={mode}", sys.executable, FAKE_AGENT), str(tmp_path), suggestions=True)
                    for mode in ("echo", "slow", "full"))
     server = await aiohttp_server(create_app(replace(settings_for(), agents=agents)))
     async with playwright.async_playwright() as p:

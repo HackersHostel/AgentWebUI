@@ -33,8 +33,9 @@ change settings or behavior, and its entry says how.
   to update), how `.env` is read, what stops it from starting, setting up each agent, what `DATA_DIR` holds, what a
   backup leaves out, and how to restore one. The HTTP API, its events and embed-link signing are in `docs/API.md`,
   and the README shows screenshots again.
-- The next message an agent suggests shows in the empty message box after its reply (Claude Code does this). Tab, → or
-  **Use suggestion** puts it in the box; nothing is sent until you send it.
+- `AGENT_<ID>_SUGGESTIONS=true` shows the next message an agent suggests in the empty message box after its reply (Claude
+  Code can do this). Tab, → or **Use suggestion** puts it in the box; nothing is sent until you send it. Off by default,
+  because the agent makes an extra model request after most replies.
 - Docs for which models count as local: the engines that are recognised, how an address is classed,
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
 - The tab's icon shows the same **!** or **?** as the sidebar while any chat waits for you, so you see it from another tab.

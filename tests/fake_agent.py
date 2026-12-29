@@ -3,7 +3,8 @@
 FAKE_CONFIG: "options" (configOptions: a model, an effort that depends on the model, a toggle), "legacy" (the older
 `models` shape), unset (neither). Every method it receives is appended to $FAKE_LOG when set, and the kinds of
 blocks in each prompt as a `blocks:` line.
-FAKE_SUGGEST: in "echo", the next message to suggest a moment after each reply, to a client that takes suggestions."""
+FAKE_SUGGEST: in "echo", the next message to suggest a moment after each reply, to a client that takes suggestions
+("always": to any client)."""
 from __future__ import annotations
 
 import json
@@ -105,6 +106,9 @@ def main() -> None:
         method, number, params = message.get("method"), message.get("id"), message.get("params") or {}
         if method == "initialize":
             suggest = "promptSuggestions" in (params["clientCapabilities"].get("session") or {})
+            if LOG and suggest:
+                with open(LOG, "a") as log:
+                    log.write("wants suggestions\n")
             capabilities = {"loadSession": True, "promptCapabilities": {"image": True, "embeddedContext": True}}
             if QUOTA:
                 capabilities["quota"] = {}
@@ -171,7 +175,7 @@ def main() -> None:
                 note(session, {"sessionUpdate": "agent_message_chunk",
                                "content": {"type": "text", "text": f"You said: {said}{model}"}})
                 send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
-                if SUGGEST and suggest:
+                if SUGGEST and (suggest or SUGGEST == "always"):
                     time.sleep(0.2)
                     note(session, {"sessionUpdate": "prompt_suggestions_update", "suggestions": [
                         {"prompt": [{"type": "text", "text": SUGGEST}]}]})
