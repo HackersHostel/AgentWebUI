@@ -35,6 +35,7 @@ change settings or behavior, and its entry says how.
 
 - A reply's thinking and tool calls that follow each other fold into one block, closed until you open it. Text,
   plans and permission questions stay in view.
+- The sidebar can be made wider or narrower: drag its edge, or double-click it for the normal width.
 - A title you are typing in the sidebar stays when the chat list refreshes. Before, the old title replaced it.
 - A new agent chat takes the short title its agent gives it (Claude Code does), a few seconds into the first reply.
   Before, it kept the first words of your message. A title you typed stays, and so does a first message of a few words.

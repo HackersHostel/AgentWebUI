@@ -1,6 +1,6 @@
 // Sidebar (Main, Home, Sidebar states and Organize chats boards), the 56px rail when collapsed, and the drawer on
 // small screens.
-import { html, useState, useRef, useEffect, store, useStore, cx, dayGroup, navigate, mod, api, toast, local } from './lib.js';
+import { html, useState, useRef, useEffect, useLayoutEffect, store, useStore, cx, dayGroup, navigate, mod, api, toast, local } from './lib.js';
 import { Icon } from './icons.js';
 import { Logo, targetLogo } from './logos.js';
 import { BrandLogo } from './brand.js';
@@ -167,6 +167,35 @@ function Account() {
       ${passwordRequired && html`<${MenuSep} /><${MenuItem} icon="signout" onClick=${signOut}>Sign out<//>`}
     <//>`}
   </div>`;
+}
+
+// The edge between the sidebar and the page: drag it or use the arrow keys, double-click for the normal width. The
+// width is kept on this browser. It's set on the page directly, so that dragging doesn't draw the open chat again.
+const SIDE = { min: 200, normal: 264, max: 480 };
+export function SideGrip() {
+  const [width, setWidth] = useState(() => Number(local.get('sideWidth', 0)) || SIDE.normal);
+  const grip = useRef(null), drag = useRef(null);
+  const zoom = () => Number(getComputedStyle(document.documentElement).getPropertyValue('--zoom')) || 1;
+  const clamp = (w) => Math.round(Math.max(SIDE.min, Math.min(w, SIDE.max, innerWidth * 0.4 / zoom()))); // as in app.css
+  const keep = (w) => { setWidth(w); local.set('sideWidth', w); };
+  useLayoutEffect(() => { grip.current.parentElement.style.setProperty('--side', `${width}px`); }, [width]);
+  // Without preventDefault on mousedown, the browser starts dragging the chat link that comes under the pointer.
+  const down = (e) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, from: clamp(width), zoom: zoom() };
+  };
+  const move = (e) => { const d = drag.current; if (d && e.clientX !== d.x) { d.to = clamp(d.from + (e.clientX - d.x) / d.zoom); setWidth(d.to); } };
+  const up = () => { const d = drag.current; drag.current = null; if (d?.to) keep(d.to); };
+  const key = (e) => {
+    const next = { ArrowLeft: clamp(width) - 16, ArrowRight: clamp(width) + 16, Home: SIDE.min, End: SIDE.max }[e.key];
+    if (next === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    keep(clamp(next));
+  };
+  return html`<div ref=${grip} class="side-grip" role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabindex="0"
+    aria-valuemin=${SIDE.min} aria-valuemax=${SIDE.max} aria-valuenow=${width} title="Drag to resize, double-click to reset"
+    onMouseDown=${(e) => e.preventDefault()} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onDblClick=${() => keep(SIDE.normal)} onKeyDown=${key}></div>`;
 }
 
 export function Rail() {

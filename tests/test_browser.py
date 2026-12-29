@@ -16,6 +16,38 @@ from .conftest import FAKE_AGENT
 playwright = pytest.importorskip("playwright.async_api")
 
 
+async def test_the_sidebar_can_be_resized(page):
+    async def width() -> int:
+        return round(await page.evaluate("document.querySelector('.side').getBoundingClientRect().width"))
+
+    async def drag(by: int):
+        box = await page.locator(".side-grip").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + 300
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + by / 2, y)
+        await page.mouse.move(x + by, y)
+        await page.mouse.up()
+
+    # With chats in the list: their links must not take over the drag.
+    for n in range(12):
+        await page.request.post(f"{page.url.split('#')[0]}api/chats", data={"target": "agent:echo", "title": f"A chat with a long title, number {n}"})
+    await page.reload()
+    await page.wait_for_selector(".side .row-wrap >> nth=11")
+    assert await width() == 264
+    await drag(100)
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 364")
+    await page.reload()
+    await page.wait_for_function("document.querySelector('.side')?.offsetWidth === 364")
+    await drag(-300)  # not narrower than its buttons need
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 200")
+    await page.focus(".side-grip")
+    await page.keyboard.press("ArrowRight")
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 216")
+    await page.dblclick(".side-grip")
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 264")
+
+
 @pytest.fixture
 async def page(settings_for, aiohttp_server, tmp_path):
     """The home page, open in Chromium, with an agent that echoes and one that never finishes. An error that nothing
