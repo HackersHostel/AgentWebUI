@@ -119,7 +119,7 @@ export function Reply({ chat, message, live, last }) {
       })}
       ${running && html`<${Working} parts=${parts} chat=${chat} live=${live} />`}
       ${error && html`<${Failure} chat=${chat} error=${error} last=${last} />`}
-      ${stopped && html`<div class="stopped"><span class="stopped-pill"><span></span>Stopped</span>
+      ${stopped && html`<div class="stopped"><span class="stopped-pill"><span></span>${meta.restarted ? 'Interrupted by a restart' : 'Stopped'}</span>
         ${last && html`<button class="btn" onClick=${() => send('Continue.')}>Continue</button>
         <button class="btn btn-g" onClick=${() => retry(chat.id)}>Regenerate</button>`}</div>`}
       ${cutOff && last && html`<div class="stopped"><span class="stopped-pill"><span></span>Cut off at the length limit</span>

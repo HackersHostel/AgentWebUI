@@ -78,6 +78,8 @@ change settings or behavior, and its entry says how.
   anything was missing.
 - Switching to a chat whose reply is still running, or switching chats with the side panel open, no longer stops
   every chat from showing until a reload.
+- A restart keeps the text of a running reply, and the chat says that it was interrupted. Before, the reply was
+  gone without a trace when the server was killed before it had stopped, as Docker does after 10 seconds.
 
 ## [0.3.0] - 2026-10-25
 

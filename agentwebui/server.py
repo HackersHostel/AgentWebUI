@@ -94,6 +94,7 @@ def create_app(settings: Settings) -> web.Application:
     app[TOKEN] = session_token(settings) if settings.password else ""
     app[ASSETS] = _assets_version()
     app.cleanup_ctx.append(_lifetime)
+    app.on_shutdown.append(_end_replies)
     app.on_response_prepare.append(_revalidate_assets)
     app.on_response_prepare.append(_frame_policy)
     app.add_routes([
@@ -167,16 +168,33 @@ async def _lifetime(app: web.Application):
     app[PROVIDERS] = Providers(app[SETTINGS].providers, http)
     app[PROVIDERS].locality.start()  # in the background: no page waits for these checks
     app[AGENTS].start_reaper()
+    _close_interrupted(app)
     yield
-    for turn in list(app[TURNS].values()):
-        if turn.task:
-            turn.task.cancel()
-    await asyncio.gather(*(t.task for t in app[TURNS].values() if t.task), return_exceptions=True)
+    await _end_replies(app)  # any that started since the shutdown began
     await app[AGENTS].close()
     await app[PROVIDERS].locality.close()
     await http.close()
     app[STORE].close()
     app[TEMP].close()
+
+
+async def _end_replies(app: web.Application) -> None:
+    """End and save the running replies. This has to come before the server waits for open connections: a page that
+    follows a reply keeps one open, and whoever stops the server may not wait that long before killing it."""
+    turns = [turn for turn in app[TURNS].values() if turn.task]
+    for turn in turns:
+        turn.cancelled = turn.restarted = True
+        turn.cancel_questions()
+    await asyncio.sleep(0)  # the questions close first, so none is saved as still waiting
+    for turn in turns:
+        turn.task.cancel()
+    await asyncio.gather(*(turn.task for turn in turns), return_exceptions=True)
+
+
+def _close_interrupted(app: web.Application) -> None:
+    """After a crash or a kill, say so in the chats whose reply was lost, instead of leaving them without one."""
+    for chat_id, message_id in app[STORE].interrupted():
+        app[STORE].add_message(chat_id, "assistant", "", [], {"stop_reason": "cancelled", "restarted": True}, parent=message_id)
 
 
 def _assets_version() -> str:
@@ -1378,6 +1396,7 @@ def _asks(text: str) -> bool:
 async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, Any], turn: Turn) -> None:
     store, meta = _store(app, chat["id"]), {}
     chat = store.get_chat(chat["id"]) or chat  # the model may have changed since the request was read
+    store.set_replying(chat["id"], message["id"])
     try:
         if chat["kind"] == "model":
             meta["model"] = chat["target"]
@@ -1434,6 +1453,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
     finally:
         if turn.cancelled:
             meta["stop_reason"] = "cancelled"
+        if turn.restarted:
+            meta["restarted"] = True
         meta["seconds"] = turn.seconds
         if _asks(turn.text):
             meta["asks"] = True
