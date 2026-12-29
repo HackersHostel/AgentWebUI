@@ -84,6 +84,7 @@ export const store = createStore({
   signedIn: null, passwordRequired: false, loginEnded: false,
   config: null, chats: [], projects: [], route: { name: 'home' },
   chat: null, live: {}, sidebar: 'open', drawer: false,
+  asides: {}, // chat id -> the side question on screen: { question, answer, error }
   inspector: null, overlay: null, toasts: [], offline: false, voice: null,
 });
 

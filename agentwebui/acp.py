@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -35,6 +36,14 @@ class RpcError(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+ASIDE_WAIT = 180  # seconds for the answer to a side question
+READ_ONLY = ("readonly", "plan")  # modes that change nothing, by id or name, the strictest first
+ASIDE_NOTE = ('<context from="AgentWebUI">\nThe next message is a side question about this conversation. Answer it briefly from '
+              "what you already know, without using any tools. Don't carry on with the work: another copy of you is doing "
+              "that, and it won't see this question or your answer. A tool call that looks interrupted here may still be "
+              "running there.\n</context>")
 
 
 class Rpc:
@@ -220,6 +229,12 @@ class Session:
                           "available": [{"id": c["value"], "name": c["name"], "description": c.get("description", "")}
                                         for c in choices_of(mode)]}
 
+    def read_only_mode(self) -> str:
+        """The id of the agent's most restrictive mode, or "" when it offers none that changes nothing."""
+        names = {re.sub(r"[^a-z]", "", name.lower()): m["id"]
+                 for m in (self.modes or {}).get("available", []) for name in (m["name"], m["id"])}
+        return next((names[want] for want in READ_ONLY if want in names), "")
+
     def option(self, config_id: str) -> dict[str, Any] | None:
         return next((o for o in self.config or [] if o["id"] == config_id), None)
 
@@ -331,6 +346,7 @@ class AgentProcess:
         self.capabilities: dict[str, Any] = {}
         self.steers = False  # takes a message into a running reply
         self.sessions: dict[str, Session] = {}
+        self.branches: dict[str, dict[str, Any]] = {}  # side questions being answered, by session
         self.quota: dict[str, Any] | None = None
         self.quota_stale = False  # the snapshot is from an earlier connection, or the last read failed
         self.stderr = bytearray()
@@ -349,7 +365,7 @@ class AgentProcess:
 
     @property
     def busy(self) -> bool:
-        return any(session.turn is not None for session in self.sessions.values())
+        return bool(self.branches) or any(session.turn is not None for session in self.sessions.values())
 
     async def start(self) -> None:
         async with self.lock:
@@ -590,9 +606,96 @@ class AgentProcess:
         self._cache(session)
         return session.config or []
 
+    def asides(self, session_id: str) -> bool | None:
+        """Whether this chat can take a side question: the agent branches sessions and has a read-only mode for the
+        branch. None while the agent doesn't run the chat: only it knows."""
+        if not self.running:
+            return None
+        sessions = self.capabilities.get("sessionCapabilities")
+        if not isinstance(sessions, dict) or not isinstance(sessions.get("fork"), dict):
+            return False
+        session = self.sessions.get(session_id)
+        return bool(session.read_only_mode()) if session else None
+
+    async def ask_aside(self, session_id: str, question: str) -> str:
+        """Ask a branch of the conversation, so the chat itself never sees the question. The branch is read-only, gets
+        no permissions, is stopped when it starts a tool, and is deleted after the answer."""
+        assert self.rpc
+        session, branch = self.sessions[session_id], ""
+        aside: dict[str, Any] = {"text": "", "tool": False}
+        try:
+            result = await self.rpc.request("session/fork", {"sessionId": session_id, "cwd": session.cwd, "mcpServers": []})
+            branch = str((result or {}).get("sessionId") or "")
+            if not branch:
+                raise AgentError(f"{self.spec.name} did not return a session")
+            self.early.pop(branch, None)
+            self.branches[branch] = aside
+            copy = Session(session.cwd, self.spec.models)
+            copy.set_modes(result.get("modes"))
+            copy.set_options(result)
+            await self._same_model(session, branch, copy)
+            await self._read_only(branch, copy)
+            await self.rpc.request("session/prompt", {"sessionId": branch, "prompt": [
+                {"type": "text", "text": ASIDE_NOTE}, {"type": "text", "text": question}]}, timeout=ASIDE_WAIT)
+        except (RpcError, TimeoutError) as exc:
+            if not aside["tool"]:
+                self.cancel(branch) if branch else None
+                raise AgentError(self._why(exc)) from None
+        finally:
+            self.last_used = time.monotonic()
+            if branch:
+                await self._drop(branch)
+        if aside["tool"]:
+            raise AgentError(f"{self.spec.name} needs its tools to answer that. Send it as a normal message instead.")
+        return aside["text"].strip()
+
+    async def _read_only(self, branch: str, copy: Session) -> None:
+        """A branch keeps the chat's mode, and in one that approves by itself a tool would run before the page sees
+        it. So nothing is asked until the agent has taken the read-only mode."""
+        mode, option = copy.read_only_mode(), (copy.modes or {}).get("option")
+        if not mode:
+            raise AgentError(f"{self.spec.name} has no read-only mode for a side question")
+        if option:
+            result = await self.rpc.request("session/set_config_option",  # type: ignore[union-attr]
+                                            {"sessionId": branch, "configId": option, "value": mode})
+            copy.replace_options((result or {}).get("configOptions"))
+            now = copy.modes["current"] if (result or {}).get("configOptions") else mode  # type: ignore[index]
+        else:
+            await self.rpc.request("session/set_mode", {"sessionId": branch, "modeId": mode})  # type: ignore[union-attr]
+            now = mode
+        # The agent can settle on another mode than the one asked for, and says so in an update.
+        if now != mode or self.branches[branch].get("mode", mode) != mode:
+            raise AgentError(f"{self.spec.name} did not take its read-only mode for the side question")
+
+    async def _same_model(self, session: Session, branch: str, copy: Session) -> None:
+        """A branch can start with the agent's default model instead of the chat's."""
+        for option in session.config or []:
+            mine = copy.option(option["id"])
+            if option.get("category") != "model" or mine is None or mine["currentValue"] == option["currentValue"]:
+                continue
+            value = option["currentValue"]
+            try:
+                if copy.legacy_model:
+                    await self.rpc.request("session/set_model", {"sessionId": branch, "modelId": value})  # type: ignore[union-attr]
+                else:
+                    await self.rpc.request("session/set_config_option",  # type: ignore[union-attr]
+                                           {"sessionId": branch, "configId": option["id"], "value": value})
+            except (RpcError, TimeoutError):
+                pass  # the default model answers
+
+    async def _drop(self, branch: str) -> None:
+        can = self.capabilities.get("sessionCapabilities") or {}
+        for what in ("close", "delete"):
+            if can.get(what) is not None and self.rpc:
+                try:
+                    await self.rpc.request(f"session/{what}", {"sessionId": branch}, timeout=10)
+                except (RpcError, TimeoutError) as exc:
+                    log.debug("session/%s from %s failed: %s", what, self.spec.id, exc)
+        self.branches.pop(branch, None)
+
     def state(self, session_id: str) -> dict[str, Any]:
         session = self.sessions.get(session_id) if self.running else None
-        return {"connected": session is not None, "running": self.running,
+        return {"connected": session is not None, "running": self.running, "asides": self.asides(session_id),
                 "modes": session.modes if session else None,
                 "config": session.config if session else None,
                 "commands": session.commands if session else [],
@@ -636,6 +739,16 @@ class AgentProcess:
         if not isinstance(update, dict):
             return
         kind = update.get("sessionUpdate")
+        if aside := self.branches.get(str(params.get("sessionId"))):
+            content = update.get("content")
+            if kind == "agent_message_chunk" and isinstance(content, dict) and isinstance(content.get("text"), str):
+                aside["text"] += content["text"]
+            elif kind == "tool_call" and not aside["tool"]:
+                aside["tool"] = True
+                self.cancel(str(params.get("sessionId")))
+            elif kind == "current_mode_update":
+                aside["mode"] = str(update.get("currentModeId"))
+            return
         if session is None:
             # An agent may describe a session in the same breath as creating it, before we know its id.
             if kind in ("available_commands_update", "config_option_update", "current_mode_update"):

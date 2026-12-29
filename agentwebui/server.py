@@ -139,6 +139,7 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/chats/{id}/queue/{item}/send", send_queued_now),
         web.post("/api/chats/{id}/queue/{item}/interrupt", interrupt_with),
         web.post("/api/chats/{id}/retry", retry_reply),
+        web.post("/api/chats/{id}/aside", ask_aside),
         web.post("/api/chats/{id}/version", show_version),
         web.post("/api/chats/{id}/mode", set_mode),
         web.post("/api/chats/{id}/config", set_config),
@@ -1146,6 +1147,32 @@ def _stop(app: web.Application, chat: dict[str, Any], turn: Turn) -> None:
         process.cancel(_store(app, chat["id"]).get_chat(chat["id"])["session_id"])  # type: ignore[index]
         task = turn.task
         asyncio.get_running_loop().call_later(CANCEL_GRACE, lambda: task.done() or task.cancel())
+
+
+async def ask_aside(request: web.Request) -> web.Response:
+    """Answer a question about the chat without adding it to the chat, also while a reply runs."""
+    chat = _chat_or_404(request)
+    question = str((await _body(request)).get("text") or "").strip()
+    if not question:
+        return _error(400, "ask a question")
+    process = request.app[AGENTS].get(chat["target"]) if chat["kind"] == "agent" else None
+    if process is None:
+        return _error(409, "only agents answer side questions")
+    if not chat["session_id"]:
+        return _error(409, "send a message first: a side question is about the conversation so far")
+    try:
+        if chat["session_id"] not in process.sessions:
+            if process.asides(chat["session_id"]) is False:
+                return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
+            session_id, _, _ = await process.open(chat["cwd"], chat["session_id"])
+            if session_id != chat["session_id"]:
+                return _error(409, f"{process.spec.name} does not remember this chat. Send a normal message instead.")
+        if not process.asides(chat["session_id"]):
+            return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
+        answer = await process.ask_aside(chat["session_id"], question)
+    except AgentError as exc:
+        return _error(502, str(exc))
+    return web.json_response({"answer": answer})
 
 
 async def answer_permission(request: web.Request) -> web.Response:
