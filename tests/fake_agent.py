@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 MODE = os.environ.get("FAKE_MODE", "full")
 CONFIG = os.environ.get("FAKE_CONFIG", "")
@@ -17,6 +18,11 @@ sessions: dict[str, str] = {}
 state: dict[str, dict] = {}  # per session: model, effort, fast
 quota_state = {"reads": 0, "notified": False}
 EFFORTS = {"opus": ["low", "high", "max"], "sonnet": ["low", "high"]}
+# FAKE_MODE "tasks" leaves a command running when its reply ends, like Claude Code and Codex. FAKE_TASK says what then:
+# "follow" (it ends and the agent goes on by itself), "output" (it ends; its output came as tool call updates),
+# "ask" (like "follow", but it needs an approval then), "fail", "hang" (it never ends) or "die" (the agent does).
+TASK = os.environ.get("FAKE_TASK", "follow")
+client: dict = {}  # what the page said it can do
 
 
 def options(session: str) -> list:
@@ -71,6 +77,8 @@ def read() -> dict | None:
     if not line:
         return None
     message = json.loads(line)
+    if message.get("method") == "initialize":
+        client.update(message["params"].get("clientCapabilities") or {})
     if LOG and "method" in message:
         with open(LOG, "a") as log:
             log.write(message["method"] + "\n")
@@ -164,6 +172,8 @@ def main() -> None:
                 note(session, {"sessionUpdate": "agent_message_chunk", "content": {
                     "type": "resource_link", "uri": "file://" + path, "name": "chart.svg"}})
                 send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
+            elif MODE == "tasks":
+                task_turn(session, number)
             elif MODE == "slow":
                 note(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Working"}})
                 while (other := read()) is not None and other.get("method") != "session/cancel":
@@ -173,6 +183,46 @@ def main() -> None:
                 full_turn(session, number)
         elif number is not None:
             send({"jsonrpc": "2.0", "id": number, "error": {"code": -32601, "message": "method not found"}})
+
+
+def task_turn(session: str, number: object) -> None:
+    def say(text: str) -> None:
+        note(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+    def task(kind: str, task_id: str = "b1", **fields: object) -> None:
+        if "asyncTasks" in client.get("_meta", {}).get("jetbrains", {}).get("air", {}).get("capabilities", []):
+            note(session, {"sessionUpdate": f"async_task_{kind}", "asyncTaskId": task_id, **fields})
+
+    folder = os.path.join(sessions[session], "tasks")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "b1.output")
+    with open(path, "w") as file:
+        file.write("step 1\n")
+    where = {} if TASK == "output" else {"outputFilePath": path}
+    note(session, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "make test", "kind": "execute",
+                   "status": "in_progress"})
+    task("spawned", name="make test", description="Run the tests", taskType="shell", toolCallId="t1", **where)
+    say("Started.")
+    send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
+    time.sleep(float(os.environ.get("FAKE_TASK_SECONDS", "0.4")))
+    if TASK == "die":
+        os._exit(1)
+    if TASK == "hang":
+        return
+    if TASK == "output":
+        note(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": [
+            {"type": "content", "content": {"type": "text", "text": "all passed"}}]})
+    task("state_update", state="failed" if TASK == "fail" else "completed")
+    if TASK in ("follow", "ask"):
+        task("spawned", "own-1", name="Working", taskType="turn", description="Run the tests completed")
+        if TASK == "ask":
+            answer = ask("session/request_permission", {"sessionId": session, "toolCall": {
+                "toolCallId": "t2", "title": "Publish", "kind": "execute"}, "options": [
+                    {"optionId": "allow", "name": "Allow once", "kind": "allow_once"}]}, "perm-t")
+            say(answer["result"]["outcome"].get("optionId", "refused") + ": ")
+        say("The tests passed.")
+        time.sleep(0.2)
+        task("state_update", "own-1", state="completed")
 
 
 def full_turn(session: str, number: object) -> None:

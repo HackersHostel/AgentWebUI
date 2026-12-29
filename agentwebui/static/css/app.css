@@ -63,6 +63,17 @@
 .tile-sub { font-size: 12.5px; color: var(--tx-3); }
 .no-models { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 32px 24px; border: 1px dashed var(--line-2); border-radius: 20px; }
 
+/* background tasks */
+.tasks { margin: 0 0 8px; padding: 4px 8px 4px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-raised); font-size: 13px; max-height: 168px; overflow-y: auto; }
+.task { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 34px; }
+.task-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-state { font-weight: 500; color: var(--tx-2); }
+.task-state.completed { color: var(--ok); }
+.task-state.failed, .task-state.lost { color: var(--bad); }
+.task-note { flex-basis: 100%; padding-bottom: 8px; color: var(--tx-3); font-size: 12.5px; }
+.task-output { flex: 1; min-height: 120px; overflow: auto; padding: 16px 20px; }
+.task-output pre { margin: 0; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-output p { margin: 0; color: var(--tx-3); font-size: 13.5px; }
 /* composer */
 .composer { border: 1px solid var(--line-2); border-radius: 18px; background: var(--bg-raised); box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.18); position: relative; }
 .app.light .composer, .app.paper .composer { box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.06); }

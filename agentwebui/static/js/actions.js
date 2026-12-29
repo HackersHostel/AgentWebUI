@@ -1,4 +1,5 @@
 // Everything the screens do: load, send, stream, stop, answer, retry, switch, and move between screens.
+import { recentTask } from './tasks.js';
 import { api, readEvents, store, local, drafts, navigate, toast, ApiError, readBase64, saveFile } from './lib.js';
 import { logoUrl } from './brand.js';
 
@@ -30,7 +31,10 @@ export async function loadChats() {
     const fresh = chat && chats.find((c) => c.id === chat.id);
     const patch = fresh && (fresh.title !== chat.title || fresh.pinned !== chat.pinned || fresh.archived !== chat.archived || fresh.project_id !== chat.project_id)
       ? { chats, chat: { ...chat, title: fresh.title, pinned: fresh.pinned, archived: fresh.archived, project_id: fresh.project_id } } : { chats };
+    const before = store.get().chats;
+    if (patch.chat || fresh) patch.chat = { ...(patch.chat || chat), tasks: fresh.tasks };
     store.set(patch);
+    watchTasks(before, chats, chat);
   }
   catch (e) { if (e.status !== 401) store.set({ offline: e.status === 0 }); }
 }
@@ -206,6 +210,8 @@ async function follow(id, response) {
         if (chat?.id === id && !chat.messages.some((m) => m.id === event.message.id)) {
           store.set({ chat: { ...chat, messages: [...chat.messages, event.message] } });
         }
+      } else if (event.type === 'tasks') {
+        showTasks(id, event.tasks);
       } else if (event.type === 'message') {
         const chat = store.get().chat;
         if (chat?.id === id) store.set({ chat: { ...chat, messages: [...chat.messages, event.message], agent: agentState(chat, live) } });
@@ -404,6 +410,50 @@ export async function switchModel(chatId, target) {
     if (chat?.id === chatId) store.set({ chat: { ...chat, ...updated } });
     loadChats();
   } catch (e) { toast(e.message); }
+}
+
+// --- background tasks ---
+function showTasks(id, tasks) {
+  store.set((s) => ({
+    chat: s.chat?.id === id ? { ...s.chat, tasks } : s.chat, chats: s.chats.map((c) => (c.id === id ? { ...c, tasks } : c)),
+  }));
+}
+// Between replies nothing streams, so the list of chats tells how a task ended and that the agent went on.
+function watchTasks(before, chats, open) {
+  for (const chat of chats) {
+    const old = before.find((c) => c.id === chat.id);
+    if (!recentTask(old?.tasks) && !recentTask(chat.tasks)) continue;
+    if (store.get().live[chat.id]?.running) continue; // followed already
+    const shown = open?.id === chat.id && !open.loading;
+    if (chat.running) {
+      if (shown) openChat(chat.id);
+      else followOther(chat.id);
+      continue;
+    }
+    if (shown && chat.updated_at !== open.updated_at) openChat(chat.id);
+    for (const task of chat.tasks) {
+      if (task.state !== 'running' && old?.tasks?.some((t) => t.id === task.id && t.state === 'running')) notifyTask(chat.id, task);
+    }
+  }
+}
+async function followOther(id) {
+  setLive(id, { running: true, parts: [], following: true });
+  try { follow(id, await api(`/api/chats/${id}/events`, { raw: true })); }
+  catch { setLive(id, { running: false, following: false }); }
+}
+// Called often: asks the server only while a task runs, or just ended.
+export function pollTasks() {
+  const { chat, chats, live } = store.get();
+  if (chat?.temporary && !chat.loading && recentTask(chat.tasks) && !live[chat.id]?.running) openChat(chat.id);
+  if (chats.some((c) => recentTask(c.tasks))) loadChats();
+}
+function notifyTask(id, task) {
+  const prefs = store.get().chatPrefs || {};
+  const failed = task.state === 'failed' || task.state === 'lost';
+  if (task.state === 'stopped' || (failed ? !prefs.notifyFail : !prefs.notifyFinish)) return;
+  const ended = { completed: 'finished', failed: 'failed', lost: 'was interrupted' }[task.state];
+  notify(`A background task ${ended}`, `${task.name} · ${chatTitle(id)}`, id);
+  if (prefs.inApp && !document.hidden && elsewhere(id)) toast(`A background task in ${chatTitle(id)} ${ended}.`, { action: 'Open', onAction: () => navigate(`#/c/${id}`) });
 }
 
 export async function updateChat(id, patch, done) {

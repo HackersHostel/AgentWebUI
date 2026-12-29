@@ -13,7 +13,7 @@ import { SignIn, SystemState, OfflineBanner, Loading } from './states.js';
 import { FilesScreen, FilePicker } from './files.js';
 import { ProjectDialog, MoveDialog } from './projects.js';
 import { VoiceMode } from './voice.js';
-import { loadConfig, loadChats, loadProjects, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel, refreshAgentQuota } from './actions.js';
+import { loadConfig, loadChats, loadProjects, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel, refreshAgentQuota, pollTasks } from './actions.js';
 
 const prefs = loadPrefs();
 store.set({ prefs, chatPrefs: loadChatPrefs(), sidebar: local.get('sidebar', 'open') });
@@ -87,6 +87,10 @@ function Shell() {
 
 function App() {
   const { signedIn, config, bootError } = useStore((s) => ({ signedIn: s.signedIn, config: s.config, bootError: s.bootError }));
+  useEffect(() => {
+    const poll = setInterval(() => { if (store.get().signedIn) pollTasks(); }, 3000);
+    return () => clearInterval(poll);
+  }, []);
   useEffect(() => {
     const onHash = () => onRoute();
     window.addEventListener('hashchange', onHash);
