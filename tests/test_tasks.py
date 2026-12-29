@@ -1,8 +1,11 @@
 """Background tasks: commands an agent leaves running after its reply."""
 import asyncio
+from pathlib import Path
 
 import pytest
 
+from agentwebui import tasks
+from agentwebui.config import load
 from agentwebui.server import AGENTS, STORE, TURNS
 from agentwebui.tasks import new_task, read_output
 
@@ -105,7 +108,8 @@ async def test_an_agent_without_tasks_is_as_before(settings_for, client_for, tmp
     assert chat["tasks"] == []
 
 
-async def test_only_a_tasks_output_file_is_read(tmp_path):
+async def test_only_a_tasks_output_file_is_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(tasks, "TEMP", (str(tmp_path / "temp"),))
     folder = tmp_path / "tasks"
     folder.mkdir()
     (tmp_path / "secret.txt").write_text("secret")
@@ -114,7 +118,7 @@ async def test_only_a_tasks_output_file_is_read(tmp_path):
     (folder / "env").write_text("secret")
 
     async def read(path, command=()):
-        return await read_output(new_task("b", {"outputFilePath": str(path)}), command)
+        return await read_output(new_task("b", {"outputFilePath": str(path)}), (str(tmp_path), "/far"), command)
 
     text = await read(folder / "b1.output")
     assert len(text) == 64 * 1024 and text.endswith("end")
@@ -124,3 +128,27 @@ async def test_only_a_tasks_output_file_is_read(tmp_path):
     assert await read("/far/tasks/b9.output", ("cat",)) == "/far/tasks/b9.output\n"
     assert await read("/far/tasks/b9.output", ("false",)) is None
     assert await read("/far/tasks/b9.output", ("no-such-command",)) is None
+
+
+async def test_output_is_read_only_from_folders_the_agent_may_use(tmp_path, monkeypatch):
+    monkeypatch.setattr(tasks, "TEMP", (str(tmp_path / "temp"),))
+    for name in ("mine", "other", "temp", "mine-too"):
+        (tmp_path / name / "tasks").mkdir(parents=True)
+        (tmp_path / name / "tasks" / "b1.log").write_text(name)
+    (tmp_path / "mine" / "tasks" / "b2.log").symlink_to(tmp_path / "other" / "tasks" / "b1.log")
+    (tmp_path / "link").symlink_to(tmp_path / "mine")
+
+    async def read(path, folder="mine", command=()):
+        return await read_output(new_task("b", {"outputFilePath": f"{tmp_path}/{path}"}), (f"{tmp_path}/{folder}", ""), command)
+
+    assert await read("mine/tasks/b1.log") == "mine" and await read("temp/tasks/b1.log") == "temp"
+    assert await read("link/tasks/b1.log", "link") == "mine"  # the agent's folder can be a link itself
+    for path in ("other/tasks/b1.log", "mine-too/tasks/b1.log", "mine/tasks/b2.log"):
+        assert await read(path) is None, path
+    assert await read("other/tasks/b1.log", command=("cat",)) is None  # nor through a command
+
+
+def test_the_output_command_does_not_move_the_other_settings():
+    env = {"AGENT_X_COMMAND": "x", "AGENT_X_LOGO": "/logo.svg", "AGENT_X_OUTPUT": "show it", "AGENT_X_PROVIDER": "switch"}
+    agent = load(Path("/nonexistent"), env).agents[0]
+    assert (agent.logo, agent.output_command, agent.provider_command) == ("/logo.svg", ("show", "it"), ("switch",))

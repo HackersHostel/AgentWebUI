@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from typing import Any
 # What a client declares to get the updates.
 CAPABILITY = {"jetbrains": {"air": {"version": 1, "capabilities": ["asyncTasks"]}}}
 OUTPUT_LIMIT = 64 * 1024  # the end of the output is what counts
+TEMP = (tempfile.gettempdir(), "/tmp")  # an agent can use /tmp where TMPDIR names another folder, as on macOS
 STATES = {"completed": "completed", "failed": "failed", "stopped": "stopped", "cancelled": "stopped", "killed": "stopped"}
 
 
@@ -49,25 +51,29 @@ def collect(task: dict[str, Any], update: dict[str, Any]) -> None:
         task["output"] = "\n".join(texts)[-OUTPUT_LIMIT:]
 
 
-def _is_output(path: str) -> bool:
-    """The agent chooses this path, so only a file that is plainly a task's output is read, never one with settings."""
-    return (len(path) < 1000 and path.startswith("/") and ".." not in path and path.isprintable()
-            and bool(re.search(r"/tasks/[\w-]+\.(output|log|txt)$", path)))
+def _is_output(path: str, folders: tuple[str, ...]) -> bool:
+    """The agent chooses this path, so only a file that is plainly a task's output is read, never one with settings,
+    and only from the agent's own folder, the folders the page may open or the system's temp folder."""
+    if not (len(path) < 1000 and path.startswith("/") and ".." not in path and path.isprintable()
+            and re.search(r"/tasks/[\w-]+\.(output|log|txt)$", path)):
+        return False
+    places = [Path(folder) for folder in (*folders, *TEMP) if folder]
+    return any(Path(path).is_relative_to(place) for folder in places for place in (folder, folder.resolve()))
 
 
-async def read_output(task: dict[str, Any], command: tuple[str, ...] = ()) -> str | None:
+async def read_output(task: dict[str, Any], folders: tuple[str, ...] = (), command: tuple[str, ...] = ()) -> str | None:
     """The end of the task's output, or None when it can't be reached from here."""
-    if _is_output(task["path"]):
-        text = await _ask(command, task["path"]) if command else _tail(task["path"])
+    if _is_output(task["path"], folders):
+        text = await _ask(command, task["path"]) if command else _tail(task["path"], folders)
         if text is not None:
             return text
     return task["output"] or None
 
 
-def _tail(path: str) -> str | None:
+def _tail(path: str, folders: tuple[str, ...]) -> str | None:
     try:
         real = Path(path).resolve(strict=True)
-        if not _is_output(str(real)) or not real.is_file():
+        if not _is_output(str(real), folders) or not real.is_file():
             return None
         with real.open("rb") as file:
             file.seek(max(real.stat().st_size - OUTPUT_LIMIT, 0))

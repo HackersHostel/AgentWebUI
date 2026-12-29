@@ -991,7 +991,8 @@ async def task_output(request: web.Request) -> web.Response:
     session = process.sessions.get(chat["session_id"]) if process else None
     if session and task_id in session.tasks:  # newer than what is saved, while it runs
         task = session.tasks[task_id]
-    output = await read_output(task, process.spec.output_command if process else ())
+    output = await read_output(task, (chat["cwd"] or "", *request.app[SETTINGS].roots),
+                               process.spec.output_command if process else ())
     return web.json_response({"output": output, "state": task["state"]})
 
 
