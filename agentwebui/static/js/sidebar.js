@@ -1,12 +1,13 @@
 // Sidebar (Main, Home, Sidebar states and Organize chats boards), the 56px rail when collapsed, and the drawer on
 // small screens.
-import { html, useState, useRef, useEffect, store, useStore, cx, dayGroup, navigate, mod, api, toast, local } from './lib.js';
+import { html, useState, useRef, useEffect, useLayoutEffect, store, useStore, cx, dayGroup, navigate, mod, api, toast, local } from './lib.js';
 import { Icon } from './icons.js';
 import { Logo, targetLogo } from './logos.js';
 import { BrandLogo } from './brand.js';
 import { Menu, MenuItem, MenuSep, confirm, useToggle } from './ui.js';
-import { renameChat, deleteChat, openPalette, openPicker, toggleSidebar, newChat, pinChat, archiveChat, cloneChat, exportChat } from './actions.js';
+import { renameChat, deleteChat, openPalette, openPicker, toggleSidebar, newChat, pinChat, archiveChat, cloneChat, continueWith, chatTarget, exportChat } from './actions.js';
 import { startInProject } from './projects.js';
+import { updateChat } from './actions.js';
 
 export function Sidebar({ drawer = false }) {
   const { chats, route, config, live, projects } = useStore((s) => ({ chats: s.chats, route: s.route, config: s.config, live: s.live, projects: s.projects }));
@@ -99,6 +100,7 @@ function ChatRow({ chat, on, live, go }) {
   useEffect(() => { if (renaming) { input.current?.focus(); input.current?.select(); } }, [renaming]);
   const running = chat.running || live?.running;
   const waiting = chat.waiting || live?.waiting;
+  const unread = chat.unread && !running;
   const finish = async (save) => {
     const title = input.current?.value.trim();
     setRenaming(false);
@@ -112,22 +114,27 @@ function ChatRow({ chat, on, live, go }) {
         onBlur=${() => finish(true)} />
     </div>`;
   }
+  const title = chat.title || 'New chat';
+  const agent = chat.kind === 'agent' && store.get().config?.agents.find((a) => a.id === chat.target);
   return html`<div class=${cx('row-wrap', menu.open && 'menu-open')}>
     <a class=${cx('nav', on && 'on')} href=${`#/c/${chat.id}`} aria-current=${on ? 'page' : undefined}
-      onClick=${(e) => { e.preventDefault(); go(); }} title=${chat.title || 'New chat'}>
+      onClick=${(e) => { e.preventDefault(); go(); }} title=${agent ? `${title} · ${agent.name}` : title}>
       <span class="row-mark"><${Logo} name=${targetLogo(`${chat.kind}:${chat.target}`, store.get().config)} size=${14} icon=${chat.kind === 'agent' ? 'agent' : 'chat'} /></span>
-      <span class="t">${chat.title || 'New chat'}</span>
+      <span class=${cx('t', unread && 'unread')}>${chat.title || 'New chat'}${unread && html`<span class="sr"> (new reply)</span>`}</span>
       ${waiting
-        ? html`<span class="dot" title="Waiting for you" style="background: var(--warn)"></span>`
-        : running && html`<span class="dot" title="Replying" style="background: var(--ac-tx)"></span>`}
+        ? html`<span class="flag wait" role="img" aria-label="Needs your approval" title="Needs your approval">!</span>`
+        : running ? html`<span class="dot" title="Replying" style="background: var(--ac-tx)"></span>`
+        : chat.asks && html`<span class="flag question" role="img" aria-label="Asked you a question" title="Asked you a question">?</span>`}
     </a>
     <button class="row-more" ref=${menu.ref} aria-label=${`Actions for ${chat.title || 'New chat'}`} aria-haspopup="menu"
       aria-expanded=${menu.open} onClick=${menu.toggle}><${Icon} name="more" size=${14} /></button>
-    ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Chat actions" width=${210}>
+    ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Chat actions" width=${250}>
       <${MenuItem} icon="edit" onClick=${() => { setDraft(chat.title || ''); setRenaming(true); }}>Rename<//>
+      ${chat.asks && !running && html`<${MenuItem} icon="check" onClick=${() => updateChat(chat.id, { asks: false })}>Clear question<//>`}
       <${MenuItem} icon="pin" onClick=${() => pinChat(chat.id, !chat.pinned)}>${chat.pinned ? 'Unpin' : 'Pin'}<//>
       <${MenuItem} icon="layers" onClick=${() => store.set({ overlay: { type: 'move', chat } })}>Move to project…<//>
       <${MenuItem} icon="clone" onClick=${() => cloneChat(chat.id)}>Clone<//>
+      ${store.get().config?.agents.some((a) => `agent:${a.id}` !== chatTarget(chat)) && html`<${MenuItem} icon="agent" onClick=${() => continueWith(chat)}>Continue with another agent…<//>`}
       <${MenuItem} icon="export" onClick=${() => exportChat(chat.id, 'md')}>Export as Markdown<//>
       <${MenuItem} icon="archive" onClick=${() => archiveChat(chat.id, !chat.archived)}>${chat.archived ? 'Unarchive' : 'Archive'}<//>
       <${MenuSep} />
@@ -165,6 +172,35 @@ function Account() {
       ${passwordRequired && html`<${MenuSep} /><${MenuItem} icon="signout" onClick=${signOut}>Sign out<//>`}
     <//>`}
   </div>`;
+}
+
+// The edge between the sidebar and the page: drag it or use the arrow keys, double-click for the normal width. The
+// width is kept on this browser. It's set on the page directly, so that dragging doesn't draw the open chat again.
+const SIDE = { min: 200, normal: 264, max: 480 };
+export function SideGrip() {
+  const [width, setWidth] = useState(() => Number(local.get('sideWidth', 0)) || SIDE.normal);
+  const grip = useRef(null), drag = useRef(null);
+  const zoom = () => Number(getComputedStyle(document.documentElement).getPropertyValue('--zoom')) || 1;
+  const clamp = (w) => Math.round(Math.max(SIDE.min, Math.min(w, SIDE.max, innerWidth * 0.4 / zoom()))); // as in app.css
+  const keep = (w) => { setWidth(w); local.set('sideWidth', w); };
+  useLayoutEffect(() => { grip.current.parentElement.style.setProperty('--side', `${width}px`); }, [width]);
+  // Without preventDefault on mousedown, the browser starts dragging the chat link that comes under the pointer.
+  const down = (e) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, from: clamp(width), zoom: zoom() };
+  };
+  const move = (e) => { const d = drag.current; if (d && e.clientX !== d.x) { d.to = clamp(d.from + (e.clientX - d.x) / d.zoom); setWidth(d.to); } };
+  const up = () => { const d = drag.current; drag.current = null; if (d?.to) keep(d.to); };
+  const key = (e) => {
+    const next = { ArrowLeft: clamp(width) - 16, ArrowRight: clamp(width) + 16, Home: SIDE.min, End: SIDE.max }[e.key];
+    if (next === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    keep(clamp(next));
+  };
+  return html`<div ref=${grip} class="side-grip" role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabindex="0"
+    aria-valuemin=${SIDE.min} aria-valuemax=${SIDE.max} aria-valuenow=${width} title="Drag to resize, double-click to reset"
+    onMouseDown=${(e) => e.preventDefault()} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onDblClick=${() => keep(SIDE.normal)} onKeyDown=${key}></div>`;
 }
 
 export function Rail() {

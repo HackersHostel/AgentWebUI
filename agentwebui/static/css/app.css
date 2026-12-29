@@ -2,19 +2,23 @@
    chat column 760, page padding 40 desktop / 16 phone. */
 
 #root { zoom: var(--zoom, 1); height: calc(100dvh / var(--zoom, 1)); }
-.skip { position: absolute; left: 8px; top: -40px; z-index: 70; padding: 8px 12px; border-radius: 8px; background: var(--bg-elev); box-shadow: var(--shadow); color: var(--tx); text-decoration: none; font-size: 13px; }
-.skip:focus { top: 8px; }
+.skip { position: absolute; left: 8px; top: -40px; z-index: 70; padding: 8px 12px; border-radius: 8px; background: var(--bg-elev); color: var(--tx); text-decoration: none; font-size: 13px; }
+.skip:focus { top: 8px; box-shadow: var(--shadow); }
 .phone-only { display: none !important; }
 
 /* shell */
 .shell { display: flex; height: 100%; width: 100%; overflow: hidden; background: var(--bg); }
-.side-slot { display: flex; flex: none; }
+.side-slot { display: flex; flex: none; position: relative; }
 .rail-slot { display: none; flex: none; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); position: relative; }
 
 /* sidebar */
-.side { width: 264px; flex: none; display: flex; flex-direction: column; background: var(--bg-side); border-right: 1px solid var(--line); padding: 10px 8px; height: 100%; }
+.side { width: min(var(--side, 264px), calc(40vw / var(--zoom, 1))); flex: none; display: flex; flex-direction: column; background: var(--bg-side); border-right: 1px solid var(--line); padding: 10px 8px; height: 100%; }
 .side.drawer { position: fixed; left: 0; top: 0; bottom: 0; width: min(340px, 86vw); z-index: 45; box-shadow: var(--shadow); animation: drawer-in 180ms cubic-bezier(.2,0,0,1); padding: 12px 10px; }
+.side-grip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; user-select: none; }
+.side-grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: var(--ac-tx); opacity: 0; transition: opacity 120ms; }
+.side-grip:hover::after, .side-grip:active::after, .side-grip:focus-visible::after { opacity: 1; }
+.app .side-grip:focus-visible { outline: none; }
 @keyframes drawer-in { from { transform: translateX(-24px); opacity: 0; } }
 .drawer-scrim { z-index: 44; }
 .side-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 8px; }
@@ -30,6 +34,7 @@
 .row-wrap:hover .nav { background: var(--bg-hover); color: var(--tx); }
 .row-wrap:hover .nav.on { background: var(--bg-active); }
 .row-wrap .nav .dot { margin-right: 2px; }
+.nav .t.unread { font-weight: 650; color: var(--tx); }
 .rename { display: flex; align-items: center; height: 32px; padding: 0 4px 0 10px; border-radius: 8px; border: 1px solid var(--ac); background: var(--bg-input); }
 .rename input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--tx); font: inherit; font-size: 13.5px; }
 .side-foot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
@@ -474,6 +479,9 @@ a.crumb-root:hover { background: var(--bg-hover); color: var(--tx); }
 .lb-head { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); font-size: 13.5px; font-weight: 500; }
 .lb-head .g { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-body { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 16px; background: var(--bg-side); }
+.lb-text { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; }
+.lb-text .md:first-child > :first-child { margin-top: 0; }
+.lb-text > pre { margin: 0; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lb-body img { max-width: 100%; max-height: calc(100dvh - 140px); border-radius: 8px; }
 
 /* settings › notifications */

@@ -3,7 +3,7 @@ import { html, useState, useMemo, useEffect, useRef, store, useStore, cx, copyTe
   size, isImage, fileUrl, rawUrl, saveFile, navigate, api, toast } from './lib.js';
 import { Icon } from './icons.js';
 import { Logo, targetLogo, agentLogo } from './logos.js';
-import { Menu, MenuItem, MenuSep, useToggle } from './ui.js';
+import { Dialog, Menu, MenuItem, MenuSep, useToggle } from './ui.js';
 import { parse, highlight } from './markdown.js';
 import { Choices } from './choices.js';
 import { ReadAloud, canSpeak } from './voice.js';
@@ -87,7 +87,13 @@ export function Avatar({ chat }) {
     <${Icon} name="sparkle" size=${15} style="stroke-width: 2" /></span>`;
 }
 
-function AgentHead({ chat }) {
+function AgentHead({ chat, meta }) {
+  const config = useStore((s) => s.config);
+  if (meta.carried) {  // written before the chat continued with this agent
+    const by = meta.agent ? { name: meta.agent, agent: config?.agents.find((a) => a.name === meta.agent) } : meta.model && describeTarget(`model:${meta.model}`);
+    return html`<div class="agent-head"><${Logo} name=${meta.agent ? agentLogo(by.agent) : meta.model && targetLogo(`model:${meta.model}`, config)} tile size=${24} radius=${7} fallback=${AGENT_GRADIENT} icon="agent" iconSize=${14} />
+      <span style="font-weight: 500">${by?.name || 'Reply'}</span><span style="color: var(--tx-3)">from an earlier chat</span></div>`;
+  }
   const info = describeTarget(`agent:${chat.target}`);
   return html`<div class="agent-head"><${Logo} name=${agentLogo(info?.agent)} tile size=${24} radius=${7} fallback=${AGENT_GRADIENT} icon="agent" iconSize=${14} />
     <span style="font-weight: 500">${info?.name || chat.target}</span>
@@ -108,7 +114,7 @@ export function Reply({ chat, message, live, last }) {
   return html`<div class=${cx('msg-ai', isAgent && 'agent')}>
     <${Avatar} chat=${chat} />
     <div class="msg-body">
-      ${isAgent && html`<${AgentHead} chat=${chat} />`}
+      ${isAgent && html`<${AgentHead} chat=${chat} meta=${meta} />`}
       ${groupSteps(parts).map((item) => {
         const render = ({ part, i }) => {
           const first = part.type === 'permission' && part.state === 'waiting' && seenWaiting++ === 0;
@@ -119,7 +125,7 @@ export function Reply({ chat, message, live, last }) {
       })}
       ${running && html`<${Working} parts=${parts} chat=${chat} live=${live} />`}
       ${error && html`<${Failure} chat=${chat} error=${error} last=${last} />`}
-      ${stopped && html`<div class="stopped"><span class="stopped-pill"><span></span>Stopped</span>
+      ${stopped && html`<div class="stopped"><span class="stopped-pill"><span></span>${meta.restarted ? 'Interrupted by a restart' : 'Stopped'}</span>
         ${last && html`<button class="btn" onClick=${() => send('Continue.')}>Continue</button>
         <button class="btn btn-g" onClick=${() => retry(chat.id)}>Regenerate</button>`}</div>`}
       ${cutOff && last && html`<div class="stopped"><span class="stopped-pill"><span></span>Cut off at the length limit</span>
@@ -225,6 +231,17 @@ const EXT = { python: 'py', py: 'py', javascript: 'js', js: 'js', typescript: 't
 const extFor = (lang) => EXT[(lang || '').toLowerCase()] || 'txt';
 
 // An image, recording or file an agent sent or named, or a file a model wrote out in a ```file block.
+// A file from a reply, opened on the page. Markdown is drawn like a reply; anything else, HTML included, stays text.
+export function FileView({ name, mime, text, onClose }) {
+  return html`<${Dialog} onClose=${onClose} label=${name} width=${860} class="lightbox">
+    <div class="lb-head"><span class="g">${name}</span>
+      <button class="btn btn-g btn-sm" onClick=${() => copyText(text)}><${Icon} name="copy" size=${14} />Copy</button>
+      <button class="btn btn-g btn-sm" onClick=${() => saveFile(name, text, mime)}><${Icon} name="download" size=${14} />Download</button>
+      <button class="ib" aria-label="Close" onClick=${onClose} data-autofocus><${Icon} name="close" /></button></div>
+    <div class="lb-text" tabindex="0">${/\.(md|markdown)$/i.test(name) ? html`<${Markdown} text=${text} />` : html`<pre>${text}</pre>`}</div>
+  <//>`;
+}
+
 export function FileCard({ name, mime, size: bytes, url, download, path, text, chat }) {
   const [blobUrl, setBlobUrl] = useState(null);
   useEffect(() => {
@@ -247,6 +264,7 @@ export function FileCard({ name, mime, size: bytes, url, download, path, text, c
       <span class="fc-t"><span>${name}</span><span class="meta">${[mime && mime.split(';')[0], bytes != null && size(bytes), path && relTo(path, chat?.cwd || '') !== name && relTo(path, chat?.cwd || '')].filter(Boolean).join(' · ')}</span></span>
       ${inFiles && html`<button class="btn btn-g btn-sm hide-sm" onClick=${() => navigate(`#/files?file=${encodeURIComponent(path)}`)}><${Icon} name="folder-open" size=${14} />Show in files</button>`}
       ${href && kind === 'file' && text == null && html`<a class="btn btn-g btn-sm" href=${href} target="_blank" rel="noopener">Open</a>`}
+      ${text != null && kind === 'file' && html`<button class="btn btn-g btn-sm" onClick=${() => store.set({ overlay: { type: 'text', name, mime, text } })}>Open</button>`}
       ${text != null ? html`<button class="btn btn-sm" onClick=${save}><${Icon} name="download" size=${14} />Download</button>`
         : html`<a class="btn btn-sm" href=${download || href} download=${name}><${Icon} name="download" size=${14} />Download</a>`}
     </div>
@@ -300,6 +318,13 @@ function Plan({ part }) {
   </div>`;
 }
 
+// An agent can send output as one Markdown code block. It's shown in its own box, so the fence isn't needed.
+// Text with more than one block stays as it is.
+const unfenced = (text) => {
+  const [, fence, inside] = /^(`{3,})[^`\n]*\n([\s\S]*?)\n?\1\s*$/.exec(text) || [];
+  return fence && !inside.split('\n').some((line) => line.startsWith(fence)) ? inside : text;
+};
+
 function ToolCall({ part }) {
   const failed = part.status === 'failed';
   const [open, setOpen] = useState(failed);
@@ -318,8 +343,9 @@ function ToolCall({ part }) {
       ${part.seconds != null && html`<span class="meta">${secs(part.seconds)}</span>`}
     </button>
     ${open && hasBody && html`
+      ${part.description && part.description !== part.title && html`<div class="bb sans">${part.description}</div>`}
       ${part.input && html`<div class="bb">${part.kind === 'execute' ? '$ ' : ''}${part.input}</div>`}
-      ${part.output && html`<div class="bb">${part.output}</div>`}
+      ${part.output && html`<div class="bb">${unfenced(part.output)}</div>`}
       ${part.diffs.map((d, i) => html`<${Diff} key=${i} diff=${d} />`)}
       ${!part.input && !part.output && !part.diffs.length && part.locations.length > 0 && html`<div class="bb">${part.locations.join('\n')}</div>`}`}
   </div>`;
@@ -390,7 +416,8 @@ function Permission({ part, chat, more }) {
       <span class="ico" style=${danger ? 'background: var(--bad-soft); color: var(--bad)' : 'background: var(--warn-soft); color: var(--warn)'}><${Icon} name=${command ? 'terminal' : danger ? 'delete' : 'shield'} /></span>
       <div style="flex: 1; min-width: 0">
         <div id=${`q-${part.id}`} style="font-size: 14px; font-weight: 600">${question}</div>
-        ${command && part.title && part.title !== part.input && html`<div style="font-size: 13px; color: var(--tx-2); margin-top: 2px">${part.title}</div>`}
+        ${command && part.title && part.title !== part.input && !part.description && html`<div style="font-size: 13px; color: var(--tx-2); margin-top: 2px">${part.title}</div>`}
+        ${part.description && html`<div style="font-size: 13px; color: var(--tx-2); margin-top: 2px; overflow-wrap: anywhere">${agent} says: ${part.description}</div>`}
         ${part.input && html`<div class="cmd">${command && html`<span style="color: var(--tx-3)">$ </span>`}${rel(part.input, chat.cwd)}</div>`}
         <div class="perm-notes"><span><${Icon} name="folder" size=${13} />In ${basename(chat.cwd)}</span><span><${Icon} name="waiting" size=${13} />Not allowed after 10 min without an answer</span></div>
       </div>
@@ -457,7 +484,7 @@ function Actions({ chat, message, last }) {
   const more = useToggle();
   const meta = message.meta || {};
   const tokens = meta.usage && (meta.usage.completion_tokens ?? meta.usage.outputTokens ?? meta.usage.output_tokens);
-  const who = chat.kind === 'agent' ? [meta.agent, meta.agent_model].filter(Boolean).join(' · ') : describeTarget(`model:${meta.model || chat.target}`)?.name;
+  const who = chat.kind === 'agent' ? [meta.agent || meta.model, meta.agent_model].filter(Boolean).join(' · ') : describeTarget(`model:${meta.model || chat.target}`)?.name;
   const info = [who, tokens != null && `${tokens} tokens`, meta.seconds != null && secs(meta.seconds)].filter(Boolean).join(' · ');
   return html`<div class="msg-actions">
     <${Versions} chat=${chat} message=${message} />

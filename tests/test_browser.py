@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import pytest
 
+from agentwebui.acp import AgentError, AgentProcess
 from agentwebui.config import Agent
 from agentwebui.server import create_app
 
@@ -16,12 +17,44 @@ from .conftest import FAKE_AGENT
 playwright = pytest.importorskip("playwright.async_api")
 
 
+async def test_the_sidebar_can_be_resized(page):
+    async def width() -> int:
+        return round(await page.evaluate("document.querySelector('.side').getBoundingClientRect().width"))
+
+    async def drag(by: int):
+        box = await page.locator(".side-grip").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + 300
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + by / 2, y)
+        await page.mouse.move(x + by, y)
+        await page.mouse.up()
+
+    # With chats in the list: their links must not take over the drag.
+    for n in range(12):
+        await page.request.post(f"{page.url.split('#')[0]}api/chats", data={"target": "agent:echo", "title": f"A chat with a long title, number {n}"})
+    await page.reload()
+    await page.wait_for_selector(".side .row-wrap >> nth=11")
+    assert await width() == 264
+    await drag(100)
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 364")
+    await page.reload()
+    await page.wait_for_function("document.querySelector('.side')?.offsetWidth === 364")
+    await drag(-300)  # not narrower than its buttons need
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 200")
+    await page.focus(".side-grip")
+    await page.keyboard.press("ArrowRight")
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 216")
+    await page.dblclick(".side-grip")
+    await page.wait_for_function("document.querySelector('.side').offsetWidth === 264")
+
+
 @pytest.fixture
 async def page(settings_for, aiohttp_server, tmp_path):
-    """The home page, open in Chromium, with an agent that echoes and one that never finishes. An error that nothing
-    in the client caught fails the test."""
+    """The home page, open in Chromium, with an agent that echoes, one that never finishes and one that asks. An
+    error that nothing in the client caught fails the test."""
     agents = tuple(Agent(mode, mode.title(), ("env", f"FAKE_MODE={mode}", sys.executable, FAKE_AGENT), str(tmp_path))
-                   for mode in ("echo", "slow"))
+                   for mode in ("echo", "slow", "full"))
     server = await aiohttp_server(create_app(replace(settings_for(), agents=agents)))
     async with playwright.async_playwright() as p:
         browser = await p.chromium.launch()
@@ -36,18 +69,148 @@ async def page(settings_for, aiohttp_server, tmp_path):
     assert errors == []
 
 
+ICON = "document.querySelector('link[rel=icon]').getAttribute('href')"
+
+
+async def test_the_tab_icon_shows_that_a_chat_waits_for_you(page):
+    plain = await page.evaluate(ICON)
+    asking, other = await new_chat(page, "full"), await new_chat(page, "echo")
+    # A question: "?"
+    await show(page, other)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.fill("#composer", PICK)
+    await page.press("#composer", "Enter")
+    await page.wait_for_function(f"{ICON}.startsWith('data:image/png')", polling=100)
+    question = await page.evaluate(ICON)
+    # An approval goes first: "!"
+    await show(page, asking)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.fill("#composer", "write it")
+    # It comes while the tab is in the background, where the page gets no animation frames.
+    await page.evaluate("() => { window.frames_ = window.requestAnimationFrame; window.requestAnimationFrame = () => 0; }")
+    await page.press("#composer", "Enter")
+    await page.wait_for_function(f"![{plain!r}, {question!r}].includes({ICON})", polling=100)
+    await page.evaluate("() => { window.requestAnimationFrame = window.frames_; }")
+    assert (await page.evaluate(ICON)).startswith("data:image/png")
+    await page.click(".perm button:has-text('Allow once')")
+    await page.wait_for_function(f"{ICON} === {question!r}", polling=100)
+    # Answering the question clears it.
+    await show(page, other)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.wait_for_selector("[aria-label='Stop reply']", state="detached")
+    await page.fill("#composer", "A")
+    await page.press("#composer", "Enter")
+    await page.wait_for_function(f"{ICON} === {plain!r}", polling=100)
+
+
 async def new_chat(page, agent: str) -> str:
     chat = await (await page.request.post(f"{page.url.split('#')[0]}api/chats", data={"target": f"agent:{agent}"})).json()
     return chat["id"]
 
 
+PICK = 'Which one?\n```choices\n{"question": "Which one?", "options": ["A", "B"]}\n```'
+
+
+async def test_a_question_in_another_chat_pops_up_as_a_question(page):
+    chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, chat)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.fill("#composer", PICK)
+    # Send and leave at once, before the reply ends.
+    await page.evaluate("""id => {
+        document.querySelector('#composer').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        location.hash = `#/c/${id}`;
+    }""", other)
+    await page.wait_for_selector(".toast:has(.flag.question) >> text=asked you a question")
+    await page.click(".toast >> text=Open")
+    await page.wait_for_selector(".ask >> text=Which one?")
+
+
+async def test_a_question_is_flagged_until_you_answer_or_clear_it(page):
+    chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, chat)
+    await page.wait_for_selector(".chat-screen .ab")  # the chat has loaded
+    await say(page, PICK)
+    await page.wait_for_selector(".flag.question")
+    await show(page, other)
+    await page.wait_for_selector(".ask", state="detached")
+    assert await page.locator(".flag.question").count() == 1  # looking at it is not an answer
+    await show(page, chat)
+    await page.click(".ask >> text=A")
+    await page.wait_for_selector(".flag.question", state="detached")
+    await page.wait_for_selector(".msg-ai >> text=You said: A")
+    await page.wait_for_selector("[aria-label='Stop reply']", state="detached")  # until then, Enter doesn't send
+    await say(page, PICK)
+    await page.wait_for_selector(".flag.question")
+    await page.hover(".row-wrap:has(.flag)")
+    await page.click(".row-wrap:has(.flag) [aria-label^='Actions for']")
+    await page.click("text=Clear question")
+    await page.wait_for_selector(".flag.question", state="detached")
+
+
+async def test_a_reply_is_unread_until_you_look_at_it(page):
+    seen, missed = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, seen)
+    await page.wait_for_selector(".composer:not(.big)")
+    await say(page, "one fish")
+    await page.wait_for_selector(".msg-ai >> text=one fish")
+    await page.request.post(f"{page.url.split('#')[0]}api/chats/{missed}/messages", data={"text": "two fish"})
+    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")  # back in the tab
+    await page.wait_for_selector(".nav .unread >> text=two fish")
+    assert await page.locator(".nav .unread").count() == 1
+    await show(page, missed)
+    await page.wait_for_selector(".nav .unread", state="detached")
+    await page.reload()
+    await page.wait_for_selector(".row-wrap >> text=two fish")
+    assert await page.locator(".nav .unread").count() == 0
+
+
 async def show(page, chat: str) -> None:
-    await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
+    async with page.expect_response(lambda response: response.url.endswith(f"/api/chats/{chat}")):
+        await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
+    await page.wait_for_selector(".chat-screen .skeleton", state="detached")  # until then, Enter doesn't send
+    await page.wait_for_selector(".chat-screen .ab")
+
+
+async def test_a_failed_reply_is_announced_as_failed(page, monkeypatch):
+    async def fail(*_):
+        raise AgentError("out of order")
+    monkeypatch.setattr(AgentProcess, "prompt", fail)
+    chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, chat)
+    await page.wait_for_selector(".chat-screen .ab")
+    await say(page, "hello")
+    await page.wait_for_selector("[aria-live] >> text=The reply failed.", state="attached")
+    await page.fill("#composer", "hello again")
+    # Send and leave at once, before the reply ends.
+    await page.evaluate("""id => {
+        document.querySelector('#composer').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        location.hash = `#/c/${id}`;
+    }""", other)
+    await page.wait_for_selector(".toast >> text=The reply in")
 
 
 async def say(page, text: str) -> None:
     await page.fill("#composer", text)
     await page.press("#composer", "Enter")
+
+
+async def test_continuing_a_chat_with_another_agent(page):
+    chat = await new_chat(page, "echo")
+    await show(page, chat)
+    await say(page, "one fish")
+    await page.wait_for_selector(".msg-ai >> text=one fish")
+    await page.reload()
+    await page.hover(".row-wrap")
+    await page.click("[aria-label^='Actions for']")
+    await page.click("text=Continue with another agent")
+    await page.click(".picker .row >> text=Slow")
+    await page.wait_for_selector("text=Continue with Slow?")
+    await page.click(".dlg >> text='Continue'")
+    await page.wait_for_selector("text=From an earlier chat. Slow gets it")
+    await page.wait_for_selector(".msg-ai >> text=one fish")
+    assert await page.locator(".agent-head").all_inner_texts() == ["Echo\nfrom an earlier chat"]
+    assert chat not in page.url
 
 
 async def test_a_reply_shows_and_is_there_after_switching_chats(page):
@@ -61,6 +224,20 @@ async def test_a_reply_shows_and_is_there_after_switching_chats(page):
     await page.wait_for_selector(".msg-ai >> text=two fish")
     await show(page, first)
     await page.wait_for_selector(".msg-ai >> text=one fish")
+
+
+async def test_opening_a_file_from_a_reply(page):
+    await show(page, await new_chat(page, "echo"))
+    await say(page, 'Here:\n\n```file name="notes.md"\n# Title\n\n- one\n```\n\n'
+                    '```file name="page.html"\n<h1 id="made">Hi</h1>\n```')
+    await page.wait_for_selector(".msg-actions")  # the finished reply replaces the one being written
+    await page.click(".msg-ai .filecard:has-text('notes.md') >> text=Open")
+    await page.wait_for_selector("[aria-label='notes.md'] h2 >> text=Title")
+    await page.click(".dlg [aria-label='Close']")
+    await page.wait_for_selector(".dlg", state="detached")
+    await page.click(".msg-ai .filecard:has-text('page.html') >> text=Open")
+    await page.wait_for_selector("[aria-label='page.html'] pre >> text=<h1 id=\"made\">Hi</h1>")
+    assert await page.query_selector("#made") is None
 
 
 async def test_leaving_and_reopening_a_chat_that_is_still_running(page):
