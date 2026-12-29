@@ -1,5 +1,5 @@
 // App states (System states board): not found, page error, offline banner, loading, and sign in.
-import { html, useState, store, useStore, api, copyText } from './lib.js';
+import { html, useState, useEffect, store, useStore, api, copyText } from './lib.js';
 
 const brandName = () => document.title || 'AgentWebUI';
 import { Icon } from './icons.js';
@@ -35,6 +35,50 @@ export function Loading() {
     <span style="align-self: flex-end; height: 36px; width: 46%; border-radius: 16px"></span>
     <span></span><span></span><span style="width: 60%"></span><span style="height: 80px; border-radius: 10px"></span>
   </div></div>`;
+}
+
+// The login in front of the server has ended (see api). Loading the page again renews it, often without asking anything.
+// That happens by itself when you come back to this tab, but not over something you typed, and not twice in a row.
+const AGAIN = 'awl.login-again', BACK = 'awl.login-back';
+function loginAgain() {
+  try {
+    sessionStorage.setItem(AGAIN, Date.now());
+    sessionStorage.setItem(BACK, location.hash); // a login page in between can lose the part after the #
+  } catch { /* then it opens on the start page */ }
+  location.reload();
+}
+export function backAfterLogin() {
+  try {
+    const hash = sessionStorage.getItem(BACK);
+    sessionStorage.removeItem(BACK);
+    if (hash && !location.hash.replace(/^#\/?/, '')) history.replaceState(null, '', hash);
+  } catch { /* stay here */ }
+}
+// Loading the page again keeps an unsent message to a chat (see drafts), but not a temporary chat or other text.
+function unsaved() {
+  const { chat, route } = store.get();
+  const inChat = route.name === 'chat';
+  if (inChat && chat?.temporary) return true;
+  return [...document.querySelectorAll('textarea, input')].some((e) => !(inChat && e.id === 'composer')
+    && !['checkbox', 'radio', 'range', 'file', 'color'].includes(e.type) && e.value.trim());
+}
+export function LoginEnded() {
+  const ended = useStore((s) => s.loginEnded);
+  useEffect(() => {
+    if (!ended) return undefined;
+    const renew = () => {
+      if (document.hidden) return;
+      let last = 0;
+      try { last = +sessionStorage.getItem(AGAIN); } catch { last = Date.now(); }
+      if (!unsaved() && Date.now() - last > 60000) loginAgain();
+    };
+    renew();
+    document.addEventListener('visibilitychange', renew);
+    return () => document.removeEventListener('visibilitychange', renew);
+  }, [ended]);
+  if (!ended) return null;
+  return html`<div role="alert" class="banner login-ended"><${Icon} name="locked" /><span>Your login has ended.${unsaved() ? ' Copy what you need from this page first: some of it isn’t kept.' : ''}</span>
+    <button class="btn btn-sm" onClick=${loginAgain}>Sign in again</button></div>`;
 }
 
 export function SignIn() {

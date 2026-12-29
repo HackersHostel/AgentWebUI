@@ -9,7 +9,7 @@ import { ModelPicker } from './picker.js';
 import { Palette, Shortcuts } from './palette.js';
 import { Confirm, Toasts, Dialog, closeTopLayer } from './ui.js';
 import { Icon } from './icons.js';
-import { SignIn, SystemState, OfflineBanner, Loading } from './states.js';
+import { SignIn, SystemState, OfflineBanner, Loading, LoginEnded, backAfterLogin } from './states.js';
 import { FilesScreen, FilePicker } from './files.js';
 import { ProjectDialog, MoveDialog } from './projects.js';
 import { VoiceMode } from './voice.js';
@@ -129,11 +129,12 @@ function App() {
   }, []);
   if (bootError) return html`<${SystemState} kind="error" detail=${bootError} />`;
   if (signedIn === false) return html`<${SignIn} /><${Toasts} />`;
-  if (!config) return html`<${Loading} />`;
-  return html`<${Shell} /><${Overlay} /><${Voice} /><${Toasts} />`;
+  if (!config) return html`<${LoginEnded} /><${Loading} />`;
+  return html`<${LoginEnded} /><${Shell} /><${Overlay} /><${Voice} /><${Toasts} />`;
 }
 
 async function boot() {
+  backAfterLogin();
   try {
     const session = await api('/api/session');
     store.set({ passwordRequired: session.password_required, emailRequired: session.email_required, signedIn: session.signed_in });
