@@ -1,7 +1,7 @@
 // Boot, layout and global keys. The page opens straight into chat; a password, when set in .env, comes first.
 import { html, render, useEffect, store, useStore, local, cx, api } from './lib.js';
 import { applyPrefs, loadPrefs, loadChatPrefs } from './prefs.js';
-import { Sidebar, Rail } from './sidebar.js';
+import { Sidebar, SideGrip, Rail } from './sidebar.js';
 import { Home } from './home.js';
 import { ChatScreen } from './chat.js';
 import { Settings } from './settings.js';
@@ -75,7 +75,7 @@ function Shell() {
   if (route.name === 'settings') return html`<div class="shell">${screen}</div>`;
   return html`<div class=${cx('shell', sidebar === 'rail' && 'collapsed')}>
     <a class="skip" href="#composer" onClick=${(e) => { e.preventDefault(); document.getElementById('composer')?.focus(); }}>Skip to message box</a>
-    <div class="side-slot">${sidebar === 'rail' ? html`<${Rail} />` : html`<${Sidebar} />`}</div>
+    <div class="side-slot">${sidebar === 'rail' ? html`<${Rail} />` : html`<${Sidebar} /><${SideGrip} />`}</div>
     <div class="rail-slot"><${Rail} /></div>
     ${drawer && html`<div class="scrim drawer-scrim" onClick=${() => store.set({ drawer: false })}></div><${Sidebar} drawer=${true} />`}
     <main class="main" id="main">
