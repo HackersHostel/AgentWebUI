@@ -114,7 +114,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 60; width: min(420px, calc(100% - 32px)); }
 .toast { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow); font-size: 13px; animation: toast-in 180ms cubic-bezier(.2,0,0,1); }
 .toast .i { color: var(--tx-3); }
-.toast span { flex: 1; }
+.toast span:not(.flag) { flex: 1; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px); } }
 
 /* misc atoms */
