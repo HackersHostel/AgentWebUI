@@ -223,11 +223,17 @@ async function follow(id, response) {
       notifyDone(id, live);
     }
     if (events.some((e) => e.type === 'permission')) notifyWaiting(id);
+    if (events.some((e) => e.type === 'permission_answered')) loadChats();
   };
   try {
     await readEvents(response, (event) => {
       queue.push(event);
-      if (!scheduled) { scheduled = true; requestAnimationFrame(flush); }
+      if (scheduled) return;
+      scheduled = true;
+      // A background tab gets no animation frames, but still has to notice a question or the end.
+      const run = () => { if (scheduled) flush(); };
+      requestAnimationFrame(run);
+      setTimeout(run, 500);
     });
   } catch {
     // The connection dropped; the reply keeps running on the server and the chat picks it up again on open.
