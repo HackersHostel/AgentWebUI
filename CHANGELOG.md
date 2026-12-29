@@ -50,6 +50,8 @@ change settings or behavior, and its entry says how.
   tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
+- A question with choices notifies you as waiting for you, also through `NOTIFY_WEBHOOK`. Before, it was announced as a
+  finished reply. The messages at the bottom of the page have the sidebar's **!** and **?**.
 - Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
   login cookie and got the login page.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,

@@ -89,6 +89,8 @@ an empty `providers` array and an `error` message.
 In a chat, `waiting` means that an agent needs your approval, and `asks` that the last reply has a question with
 choices nobody answered yet.
 
+A reply with such a question has `asks` in its `meta`, also after it was answered.
+
 ### Replies
 
 | Route | What it does |
