@@ -92,6 +92,7 @@ an empty `providers` array and an `error` message.
 |---|---|
 | `POST /api/chats/{id}/messages` | Send `{"text", "files": [<file ids>], "edit": <message id>}`. The response is the reply, as events. `edit` makes it a new version of that message (model chats only). |
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
+| `GET /api/chats/{id}/suggestion` | The next message the agent suggests: `{"suggestion": "<text>"}`, or an empty text. It can come a moment after the reply, so this waits up to 15 seconds for it. It is also `suggestion` in the chat's `agent` state, until the next message is sent. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
 | `POST /api/chats/{id}/cancel` | Stop the reply. `202`, or `204` when none is running |
 | `POST /api/chats/{id}/version` | Show the thread through another version: `{"message": <message id>}` |

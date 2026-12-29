@@ -2,17 +2,20 @@
 "echo" (repeat the prompt), "media" (answer with an image and a link to a file it wrote).
 FAKE_CONFIG: "options" (configOptions: a model, an effort that depends on the model, a toggle), "legacy" (the older
 `models` shape), unset (neither). Every method it receives is appended to $FAKE_LOG when set, and the kinds of
-blocks in each prompt as a `blocks:` line."""
+blocks in each prompt as a `blocks:` line.
+FAKE_SUGGEST: in "echo", the next message to suggest a moment after each reply, to a client that takes suggestions."""
 from __future__ import annotations
 
 import json
 import os
 import sys
+import time
 
 MODE = os.environ.get("FAKE_MODE", "full")
 CONFIG = os.environ.get("FAKE_CONFIG", "")
 QUOTA = os.environ.get("FAKE_QUOTA", "")  # "", "1", "update", "refresh" or "fail" (every read after the first)
 LOG = os.environ.get("FAKE_LOG")
+SUGGEST = os.environ.get("FAKE_SUGGEST")
 sessions: dict[str, str] = {}
 state: dict[str, dict] = {}  # per session: model, effort, fast
 quota_state = {"reads": 0, "notified": False}
@@ -94,9 +97,11 @@ def text_of(prompt: list) -> str:
 
 
 def main() -> None:
+    suggest = False
     while (message := read()) is not None:
         method, number, params = message.get("method"), message.get("id"), message.get("params") or {}
         if method == "initialize":
+            suggest = "promptSuggestions" in (params["clientCapabilities"].get("session") or {})
             capabilities = {"loadSession": True, "promptCapabilities": {"image": True, "embeddedContext": True}}
             if QUOTA:
                 capabilities["quota"] = {}
@@ -155,6 +160,10 @@ def main() -> None:
                 note(session, {"sessionUpdate": "agent_message_chunk",
                                "content": {"type": "text", "text": f"You said: {said}{model}"}})
                 send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
+                if SUGGEST and suggest:
+                    time.sleep(0.2)
+                    note(session, {"sessionUpdate": "prompt_suggestions_update", "suggestions": [
+                        {"prompt": [{"type": "text", "text": SUGGEST}]}]})
             elif MODE == "media":
                 path = os.path.join(sessions[session], "chart.svg")
                 written = ask("fs/write_text_file", {"sessionId": session, "path": path, "content": "<svg/>"}, "w-m")

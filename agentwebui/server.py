@@ -103,6 +103,7 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/chats", create_chat),
         web.get("/api/chats/{id}", get_chat),
         web.patch("/api/chats/{id}", update_chat),
+        web.get("/api/chats/{id}/suggestion", chat_suggestion),
         web.delete("/api/chats/{id}", delete_chat),
         web.post("/api/chats/{id}/clone", clone_chat),
         web.get("/api/search", search),
@@ -604,6 +605,12 @@ async def get_chat(request: web.Request) -> web.Response:
             state["config"] = _overlay(request.app[STORE].agent_options(chat["target"]), chat["config"])
         body["agent"] = state
     return web.json_response(body)
+
+
+async def chat_suggestion(request: web.Request) -> web.Response:
+    chat = _chat_or_404(request)
+    process = request.app[AGENTS].get(chat["target"]) if chat["kind"] == "agent" else None
+    return web.json_response({"suggestion": await process.suggestion(chat["session_id"]) if process else ""})
 
 
 async def update_chat(request: web.Request) -> web.Response:

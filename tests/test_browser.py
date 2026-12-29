@@ -44,6 +44,23 @@ async def show(page, chat: str) -> None:
     await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
 
 
+async def test_a_suggested_message_fills_the_box_but_is_not_sent(page, monkeypatch):
+    monkeypatch.setenv("FAKE_SUGGEST", "run the tests")  # the agent starts with the first message
+    await show(page, await new_chat(page, "echo"))
+    await page.wait_for_selector(".composer:not(.big)")
+    await say(page, "one fish")
+    for take in (lambda: page.press("#composer", "Tab"), lambda: page.click("text=Use suggestion")):
+        await page.wait_for_selector("#composer[placeholder='run the tests']")
+        await take()
+        await page.wait_for_selector("text=Use suggestion", state="detached")
+        assert await page.input_value("#composer") == "run the tests"
+        await page.fill("#composer", "")
+    assert await page.locator(".msg-ai").count() == 1
+    await say(page, "two fish")
+    await page.wait_for_selector(".msg-ai >> text=two fish")
+    await page.wait_for_selector("#composer[placeholder='run the tests']")
+
+
 async def say(page, text: str) -> None:
     await page.fill("#composer", text)
     await page.press("#composer", "Enter")

@@ -80,6 +80,8 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     }
   };
 
+  const suggestion = chat && !running && !text && !files.length && !dictation.listening ? chat.agent?.suggestion : '';
+  const takeSuggestion = () => { setText(suggestion); area.current?.focus(); };
   const commands = isAgent ? (live?.commands || chat?.agent?.commands || []) : [];
   const slash = isAgent && /^\/\S*$/.test(text) ? commands.filter((c) => `/${c.name}`.startsWith(text)) : [];
   useEffect(() => setHotCommand(0), [text]);
@@ -101,6 +103,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     }
   };
   const onKey = (e) => {
+    if (suggestion && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); takeSuggestion(); return; }
     if (slash.length) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setHotCommand((hotCommand + 1) % slash.length); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setHotCommand((hotCommand - 1 + slash.length) % slash.length); return; }
@@ -121,6 +124,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   };
   const name = info?.name || 'the model';
   const placeholder = dictation.listening ? 'Listening…'
+    : suggestion ? suggestion
     : big ? (temporary ? 'Ask anything. This chat won’t be saved.' : 'How can I help?')
     : waiting ? 'Answer above, or reply in your own words…'
     : running && isAgent ? 'Add to the task or redirect…'
@@ -152,6 +156,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
         <${Icon} name="layers" size=${14} />${currentProject ? currentProject.name : 'No project'}</button>`}
       ${temporary && html`<span class="chip on" title="Not saved; gone when you leave"><${Icon} name="temporary" size=${14} />Temporary</span>`}
       <span style="flex: 1"></span>
+      ${suggestion && html`<button class="chip" aria-label=${`Use the suggested reply: ${suggestion}`} title="Put the suggested reply in the box  Tab" onClick=${takeSuggestion}>Use suggestion<span class="kbd">Tab</span></button>`}
       ${!isAgent && html`<${TargetButton} value=${target} big=${big} onClick=${pickTarget} />`}
       ${canDictate && html`<button class=${cx('ib', dictation.listening && 'rec')} aria-label=${dictation.listening ? 'Stop dictating' : 'Dictate'} aria-pressed=${dictation.listening}
         title=${dictation.listening ? 'Stop dictating' : 'Dictate'} style="width: 30px; height: 30px" onClick=${dictation.toggle}><${Icon} name="mic" /></button>`}
