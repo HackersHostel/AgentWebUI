@@ -6,7 +6,7 @@ import { UserMessage, Reply, NoteLine, localUrl } from './messages.js';
 import { TaskStrip } from './tasks.js';
 import { Composer } from './composer.js';
 import { QuotaDetails } from './quota.js';
-import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, newChat, openPicker, pinChat, archiveChat, cloneChat,
+import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, newChat, openPicker, pinChat, archiveChat, cloneChat, continueWith,
   exportChat, updateChat } from './actions.js';
 import { SystemState } from './states.js';
 import { speak } from './voice.js';
@@ -24,7 +24,7 @@ export function ChatScreen() {
   useEffect(() => { stick.current = true; }, [chat?.id]);
   useEffect(() => {
     if (wasRunning.current && !live?.running) {
-      setAnnounce(live?.error ? 'The reply failed.' : 'Reply finished.');
+      setAnnounce(live?.error || live?.lastReply?.meta?.error ? 'The reply failed.' : 'Reply finished.');
       const { chatPrefs, voice } = store.get();
       if (chatPrefs.autoRead && !voice?.active && live?.lastReply?.content && !document.hidden) speak(live.lastReply.content);
     }
@@ -38,6 +38,7 @@ export function ChatScreen() {
   // While loading, only the chat's id is known. Replies and the panel need its kind and target too.
   const messages = (!chat.loading && chat.messages) || [];
   const showLive = !chat.loading && live && (live.running || live.error) && live.parts;
+  const lastCarried = messages.reduce((n, m, i) => (m.meta?.carried ? i : n), -1);
   const lastReal = messages.reduce((n, m, i) => (m.role === 'note' ? n : i), -1);
   return html`<div class="chat-screen">
     <${ChatHeader} chat=${chat} live=${live} />
@@ -50,7 +51,8 @@ export function ChatScreen() {
             ${messages.map((m, i) => (m.role === 'note' ? html`<${NoteLine} key=${m.id} text=${m.content} />`
               : m.role === 'user'
               ? html`<${UserMessage} key=${m.id} chat=${chat} message=${m} running=${!!live?.running} />`
-              : html`<${Reply} key=${m.id} chat=${chat} message=${m} last=${!showLive && i === lastReal} />`))}
+              : html`<${Reply} key=${m.id} chat=${chat} message=${m} last=${!showLive && i === lastReal} />`)).flatMap((row, i) => (i === lastCarried
+              ? [row, html`<${NoteLine} key="carried" text=${`From an earlier chat. ${describeTarget(chatTarget(chat))?.name} gets it with your first message.`} />`] : [row]))}
             ${showLive && html`<${Reply} key="live" chat=${chat} live=${live} last=${true} />`}
           </div>
         </div>
@@ -86,6 +88,7 @@ function ChatHeader({ chat, live }) {
     <${MenuItem} icon="pin" onClick=${() => pinChat(chat.id, !chat.pinned)}>${chat.pinned ? 'Unpin' : 'Pin'}<//>
     <${MenuItem} icon="layers" onClick=${() => store.set({ overlay: { type: 'move', chat } })}>Move to project…<//>
     <${MenuItem} icon="clone" onClick=${() => cloneChat(chat.id)}>Clone<//>
+    ${config?.agents.some((a) => `agent:${a.id}` !== chatTarget(chat)) && html`<${MenuItem} icon="agent" onClick=${() => continueWith(chat)}>Continue with another agent…<//>`}
     <${MenuItem} icon="archive" onClick=${() => archiveChat(chat.id, !chat.archived)}>${chat.archived ? 'Unarchive' : 'Archive'}<//>
     <${MenuSep} />
     <${MenuItem} icon="delete" danger onClick=${remove}>Delete…<//>`;
@@ -121,12 +124,12 @@ function ChatHeader({ chat, live }) {
       <button class="ib" aria-label="More actions" ref=${more.ref} aria-haspopup="menu" onClick=${more.toggle}><${Icon} name="more" /></button>
       <button class="ib phone-only" aria-label="New chat" onClick=${() => newChat()}><${Icon} name="new-chat" /></button>
     </div>
-    ${titleMenu.open && html`<${Menu} anchor=${titleMenu.ref} onClose=${titleMenu.close} label="Chat" width=${210}>${titleItems}<//>`}
+    ${titleMenu.open && html`<${Menu} anchor=${titleMenu.ref} onClose=${titleMenu.close} label="Chat" width=${250}>${titleItems}<//>`}
     ${exportMenu.open && html`<${Menu} anchor=${exportMenu.ref} onClose=${exportMenu.close} label="Export" width=${220} align="end">
       <${MenuItem} icon="file-text" onClick=${() => exportChat(chat.id, 'md')}>Markdown (.md)<//>
       <${MenuItem} icon="workspace" onClick=${() => exportChat(chat.id, 'json')}>JSON (.json)<//>
     <//>`}
-    ${more.open && html`<${Menu} anchor=${more.ref} onClose=${more.close} label="More actions" width=${230} align="end">
+    ${more.open && html`<${Menu} anchor=${more.ref} onClose=${more.close} label="More actions" width=${250} align="end">
       <${MenuItem} icon="gauge" onClick=${() => toggleInspector('context')}>Context panel<//>
       <${MenuItem} icon="attach" onClick=${() => toggleInspector('files')}>Files in this chat<//>
       ${!isAgent && html`<${MenuItem} icon="settings" onClick=${() => toggleInspector('controls')}>Chat controls<//>`}

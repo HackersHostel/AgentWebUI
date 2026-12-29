@@ -1,10 +1,13 @@
 # Keep the workflow actions and the one Python dependency current, in one monthly pull request each.
+# A new version waits a week first, so that a bad release can be found and pulled. Security updates don't wait.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -13,6 +16,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       python:
         patterns: ["*"]

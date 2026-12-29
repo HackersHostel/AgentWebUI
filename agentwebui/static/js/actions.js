@@ -2,6 +2,7 @@
 import { recentTask } from './tasks.js';
 import { api, readEvents, store, local, drafts, navigate, toast, ApiError, readBase64, saveFile } from './lib.js';
 import { logoUrl } from './brand.js';
+import { confirm } from './ui.js';
 
 export async function loadConfig() {
   const config = await api('/api/config');
@@ -24,9 +25,18 @@ export function followChecks(config, tries = 0) {
   }, 1000);
 }
 
+// A reply counts as read once its chat is on screen in a tab you can see.
+const onScreen = () => (!document.hidden && store.get().route.name === 'chat' ? store.get().route.id : null);
+function read(chat) {
+  if (!chat?.unread) return;
+  chat.unread = false;
+  api(`/api/chats/${chat.id}`, { method: 'PATCH', body: { unread: false } }).catch(() => { /* the next look tries again */ });
+}
+
 export async function loadChats() {
   try {
     const chats = await api('/api/chats');
+    read(chats.find((c) => c.id === onScreen()));
     const chat = store.get().chat;
     const fresh = chat && chats.find((c) => c.id === chat.id);
     const patch = fresh && (fresh.title !== chat.title || fresh.pinned !== chat.pinned || fresh.archived !== chat.archived || fresh.project_id !== chat.project_id)
@@ -116,6 +126,10 @@ export async function openChat(id) {
   try {
     const chat = await api(`/api/chats/${id}`);
     if (store.get().route.id !== id) return;
+    if (chat.unread && onScreen() === id) {
+      read(chat);
+      store.set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, unread: false } : c)) }));
+    }
     store.set({ chat });
     if (chat.running && !store.get().live[id]?.following) {
       setLive(id, { running: true, parts: [], following: true });
@@ -176,6 +190,8 @@ function fold(live, event) {
       return { ...live, commands: event.commands };
     case 'quota':
       return { ...live, quota: event.quota, quotaStale: false };
+    case 'steers':
+      return { ...live, steers: true };
     case 'error':
       return { ...live, error: event.message };
     default:
@@ -196,7 +212,9 @@ function agentState(chat, live) {
 
 async function follow(id, response) {
   let queue = [];
+  let next = false; // a queued message was sent when this reply ended
   let scheduled = false;
+  let titled = false; // the agent named the chat
   const known = store.get().chat?.id === id ? store.get().chat : store.get().chats.find((chat) => chat.id === id);
   const quotaAgentId = known?.kind === 'agent' ? known.target : null;
   const flush = () => {
@@ -216,34 +234,96 @@ async function follow(id, response) {
         const chat = store.get().chat;
         if (chat?.id === id) store.set({ chat: { ...chat, messages: [...chat.messages, event.message], agent: agentState(chat, live) } });
         live = { ...live, parts: [], error: null, done: true, lastReply: event.message };
+      } else if (event.type === 'queue') {
+        showQueue(id, event.queued);
       } else if (event.type === 'end') {
-        live = { ...live, running: false, waiting: false, following: false };
+        next = !!event.next;
+        live = { ...live, running: next, waiting: false, following: next };
       } else {
         live = fold(live, event);
         if (event.type === 'quota' && quotaAgentId) rememberQuota(quotaAgentId, event.quota);
       }
     }
     setLive(id, live);
+    if (events.some((e) => e.type === 'title')) { titled = true; loadChats(); }
     if (events.some((e) => e.type === 'end')) {
       loadChats();
+      // An agent can name the chat a moment after a short reply.
+      if (!titled && store.get().chats.some((c) => c.id === id && c.kind === 'agent')) setTimeout(loadChats, 5000);
       notifyDone(id, live);
     }
     if (events.some((e) => e.type === 'permission')) notifyWaiting(id);
+    if (events.some((e) => e.type === 'permission_answered')) loadChats();
   };
   try {
     await readEvents(response, (event) => {
       queue.push(event);
-      if (!scheduled) { scheduled = true; requestAnimationFrame(flush); }
+      if (scheduled) return;
+      scheduled = true;
+      // A background tab gets no animation frames, but still has to notice a question or the end.
+      const run = () => { if (scheduled) flush(); };
+      requestAnimationFrame(run);
+      setTimeout(run, 500);
     });
   } catch {
     // The connection dropped; the reply keeps running on the server and the chat picks it up again on open.
   }
   if (queue.length) flush();
+  if (next) { await resume(id); return; }
   const live = store.get().live[id];
   if (live?.running) {
     setLive(id, { running: false, following: false });
     if (store.get().chat?.id === id) setTimeout(() => openChat(id), 800);
   }
+}
+
+function showQueue(id, queued) {
+  const chat = store.get().chat;
+  if (chat?.id === id) store.set({ chat: { ...chat, queued } });
+}
+
+// Follow the reply to a queued message, which the server started itself.
+async function resume(id) {
+  setLive(id, { running: true, parts: [], error: null, following: true, sentAt: Date.now() });
+  try {
+    await follow(id, await api(`/api/chats/${id}/events`, { raw: true }));
+  } catch {
+    setLive(id, { running: false, following: false });
+    if (store.get().chat?.id === id) openChat(id);
+  }
+}
+
+// Send a message while a reply is running: it waits on the server, which sends it when that reply ends.
+export async function enqueue(id, text, files = []) {
+  try {
+    const response = await api(`/api/chats/${id}/messages`, { method: 'POST', body: { text, files: files.map((f) => f.id), queue: true }, raw: true });
+    if (response.headers.get('Content-Type')?.includes('json')) showQueue(id, (await response.json()).queued);
+    else { // the reply ended just before, so this is the next one already
+      setLive(id, { running: true, parts: [], error: null, following: true, sentAt: Date.now() });
+      follow(id, response);
+    }
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+
+// Take a waiting message back; null when it was sent already.
+export async function unqueue(id, itemId) {
+  try {
+    const item = await api(`/api/chats/${id}/queue/${itemId}`, { method: 'DELETE' });
+    const chat = store.get().chat;
+    if (chat?.id === id) store.set({ chat: { ...chat, queued: (chat.queued || []).filter((i) => i.id !== itemId) } });
+    return item;
+  } catch (e) { toast(e.message); return null; }
+}
+
+// Give a waiting message to the agent while it works. The reply's events then show it there.
+export async function sendNow(id, itemId) {
+  try { await api(`/api/chats/${id}/queue/${itemId}/send`, { method: 'POST' }); } catch (e) { toast(e.message); }
+}
+
+// Stop the reply and send a waiting message instead.
+export async function interruptWith(id, itemId) {
+  try { await api(`/api/chats/${id}/queue/${itemId}/interrupt`, { method: 'POST' }); } catch (e) { toast(e.message); }
 }
 
 // Send a message. A new chat is created first from the home screen's choices (target, folder, the agent's
@@ -472,6 +552,22 @@ export const pinChat = (id, pinned) => updateChat(id, { pinned }, pinned ? 'Pinn
 export const archiveChat = (id, archived) => updateChat(id, { archived }, archived ? 'Archived. Find it under Archived in the sidebar.' : 'Moved back to your chats.');
 export const moveToProject = (id, projectId) => updateChat(id, { project_id: projectId || '' }, projectId ? 'Moved to the project.' : 'Removed from the project.');
 
+// A copy of the chat with another agent, which gets the messages as a record with the first one sent there.
+export function continueWith(chat) {
+  openPicker({ value: chatTarget(chat), chat: { kind: 'agent' }, onPick: (target) => {
+    const name = describeTarget(target)?.name || 'this agent';
+    confirm({ title: `Continue with ${name}?`, action: 'Continue',
+      body: `This opens a copy of the chat. Your first message there also sends ${name} the text of this conversation, which goes to the company or server that runs its model. Attached files and tool output aren’t sent. This chat stays as it is.`,
+      onConfirm: async () => {
+        try {
+          const copy = await api(`/api/chats/${chat.id}/clone`, { method: 'POST', body: { target } });
+          await loadChats();
+          navigate(`#/c/${copy.id}`);
+        } catch (e) { toast(e.message); }
+      } });
+  } });
+}
+
 export async function cloneChat(id) {
   try {
     const copy = await api(`/api/chats/${id}/clone`, { method: 'POST' });
@@ -508,6 +604,9 @@ export async function exportChat(id, format) {
       lines.push(m.role === 'user' ? '## You' : `## ${m.meta?.agent || who}`, '');
       for (const f of m.meta?.files || []) lines.push(`- Attached: ${f.name}`);
       lines.push(m.content || '', '');
+      for (const p of (m.parts || []).filter((x) => x.type === 'user')) {
+        lines.push(`**You, while it worked:** ${[p.text, ...p.files.map((f) => `(attached: ${f.name})`)].filter(Boolean).join(' ')}`, '');
+      }
     }
     saveFile(`${name}.md`, lines.join('\n'), 'text/markdown');
   } catch (e) { toast(e.message); }
@@ -558,11 +657,19 @@ function notifyWaiting(id) {
   const prefs = store.get().chatPrefs || {};
   if (!prefs.notifyWaiting) return;
   notify('Waiting for you', `${chatTitle(id)} needs your answer.`, id);
-  if (prefs.inApp && !document.hidden && store.get().chat?.id !== id) toast(`${chatTitle(id)} is waiting for you.`, { action: 'Open', onAction: () => navigate(`#/c/${id}`) });
+  if (prefs.inApp && !document.hidden && store.get().chat?.id !== id) toast(`${chatTitle(id)} is waiting for you.`, { flag: 'wait', action: 'Open', onAction: () => navigate(`#/c/${id}`) });
 }
 function notifyDone(id, live) {
+  // The saved reply has the error: by now it is gone from live, so that the page doesn't show it twice.
+  live = { ...live, error: live.error || live.lastReply?.meta?.error };
   const prefs = store.get().chatPrefs || {};
   const failed = !!live.error;
+  if (!failed && !live.running && live.lastReply?.meta?.asks) {
+    if (!prefs.notifyWaiting) return;
+    notify('Waiting for you', `${chatTitle(id)} asked you a question.`, id);
+    if (prefs.inApp && !document.hidden && elsewhere(id)) toast(`${chatTitle(id)} asked you a question.`, { flag: 'question', action: 'Open', onAction: () => navigate(`#/c/${id}`) });
+    return;
+  }
   if (failed ? !prefs.notifyFail : !prefs.notifyFinish) return;
   notify(failed ? 'A reply failed' : 'Reply finished', chatTitle(id), id);
   if (prefs.inApp && !document.hidden && elsewhere(id)) toast(failed ? `The reply in ${chatTitle(id)} failed.` : `${chatTitle(id)} has a reply.`, { action: 'Open', onAction: () => navigate(`#/c/${id}`) });

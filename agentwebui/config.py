@@ -5,6 +5,7 @@ Models:  PROVIDER_<ID>_URL, PROVIDER_<ID>_KEY, PROVIDER_<ID>_MODELS (comma list;
 Agents:  AGENT_<ID>_COMMAND (an ACP agent's command line), AGENT_<ID>_NAME, AGENT_<ID>_CWD, AGENT_<ID>_MODEL,
          AGENT_<ID>_MODELS (comma list; the only models the page offers for that agent),
          AGENT_<ID>_PROVIDER (optional provider switcher command; see provider_switch.py),
+         AGENT_<ID>_LOGO (a file path or an https:// URL),
          AGENT_<ID>_OUTPUT (optional command that prints a background task's output; see tasks.py)
 Files:   FILES_ROOTS (folders the file manager may open and agents may work in; else WORKSPACE_DIR and agent folders)
 A value may name another variable as ${NAME}, so keys can stay in the shell environment.
@@ -46,8 +47,9 @@ class Agent:
     model: str = ""  # the model a new chat starts on when the browser has no choice saved
     models: tuple[str, ...] = ()  # when set, the only models the page offers, whatever the agent lists
     mode: str = ""  # the mode (id or name) a new session starts in, e.g. "Accept all edits"
-    output_command: tuple[str, ...] = ()  # prints a background task's output; empty: the page reads the file
     provider_command: tuple[str, ...] = ()  # optional `state` / `switch <id>` helper; empty: no switcher
+    logo: str = ""  # a file path or an https:// URL, in place of the logo the page picks itself
+    output_command: tuple[str, ...] = ()  # prints a background task's output; empty: the page reads the file
 
 
 @dataclass(frozen=True)
@@ -154,7 +156,7 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
             provider_command = tuple(shlex.split(values.get("PROVIDER", "")))
             agents.append(Agent(ident, values.get("NAME") or ident, command,
                                 os.path.expanduser(values.get("CWD") or workspace), values.get("MODEL", ""), models,
-                                values.get("MODE", ""), provider_command=provider_command,
+                                values.get("MODE", ""), provider_command, values.get("LOGO", "").strip(),
                                 output_command=tuple(shlex.split(values.get("OUTPUT", "")))))
 
     try:

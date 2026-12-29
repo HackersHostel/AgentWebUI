@@ -80,12 +80,16 @@ CREATE INDEX IF NOT EXISTS files_chat ON files (chat_id);
 
 # Columns added after the first release, so an existing chats.db gains them on start.
 COLUMNS = {
-    "chats": [("config", "TEXT NOT NULL DEFAULT '{}'"), ("pinned", "INTEGER NOT NULL DEFAULT 0"),
+    "chats": [("replying", "INTEGER NOT NULL DEFAULT 0"),  # the message a reply is running for
+              ("config", "TEXT NOT NULL DEFAULT '{}'"), ("pinned", "INTEGER NOT NULL DEFAULT 0"),
               ("archived", "INTEGER NOT NULL DEFAULT 0"), ("project_id", "TEXT NOT NULL DEFAULT ''"),
-              ("leaf", "INTEGER NOT NULL DEFAULT 0")],
+              ("leaf", "INTEGER NOT NULL DEFAULT 0"),
+              ("asks", "INTEGER NOT NULL DEFAULT 0"),
+              ("unread", "INTEGER NOT NULL DEFAULT 0")],
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
 }
-CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf")
+CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
+               "unread")
 
 
 class Store:
@@ -124,6 +128,11 @@ class Store:
     def get_chat(self, chat_id: str) -> dict[str, Any] | None:
         row = self.db.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
         return _chat(row) if row else None
+
+    def session_chats(self, target: str, session_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute("SELECT * FROM chats WHERE kind = 'agent' AND target = ? AND session_id = ?",
+                               (target, session_id)).fetchall()
+        return [_chat(row) for row in rows]
 
     def create_chat(self, kind: str, target: str, cwd: str = "", title: str = "", config: dict | None = None,
                     project_id: str = "", prefix: str = "") -> dict[str, Any]:
@@ -174,17 +183,29 @@ class Store:
             out.append({**chat, "snippet": snippet, "in_title": needle.lower() in chat["title"].lower()})
         return out
 
-    def clone_chat(self, chat_id: str, title: str, upto: int | None = None) -> dict[str, Any] | None:
-        """A copy of the thread on screen (up to and including `upto`), as a new chat with no agent session."""
+    def clone_chat(self, chat_id: str, title: str, upto: int | None = None,
+                   agent: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """A copy of the thread on screen (up to and including `upto`), as a new chat with no agent session.
+        With `agent` (`target`, `cwd`, `config`) the copy is for that agent, and its messages are marked `carried`."""
         chat = self.get_chat(chat_id)
         if chat is None:
             return None
-        copy = self.create_chat(chat["kind"], chat["target"], chat["cwd"], title, chat["config"], chat["project_id"])
+        to = {"kind": "agent", **agent} if agent else chat
+        copy = self.create_chat(to["kind"], to["target"], to["cwd"], title, to["config"], chat["project_id"])
         for message in self.messages(chat_id):
-            self.add_message(copy["id"], message["role"], message["content"], message["parts"], message["meta"])
+            meta = {k: v for k, v in message["meta"].items() if k != "carried"} | ({"carried": True} if agent else {})
+            self.add_message(copy["id"], message["role"], message["content"], message["parts"], meta)
             if message["id"] == upto:
                 break
         return self.get_chat(copy["id"])
+
+    def set_replying(self, chat_id: str, message_id: int) -> None:
+        """Note that a reply to this message is running. Saving the reply clears it."""
+        self.db.execute("UPDATE chats SET replying = ? WHERE id = ?", (message_id, chat_id))
+
+    def interrupted(self) -> list[tuple[str, int]]:
+        """The chats whose reply never ended, each with the message it was for. Only right before any reply starts."""
+        return [(row["id"], row["replying"]) for row in self.db.execute("SELECT id, replying FROM chats WHERE replying")]
 
     # --- messages ---
     def _all(self, chat_id: str) -> list[dict[str, Any]]:
@@ -225,7 +246,7 @@ class Store:
         cursor = self.db.execute(
             "INSERT INTO messages (chat_id, role, content, parts, meta, parent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (chat_id, role, content, json.dumps(parts or []), json.dumps(meta or {}), parent, now))
-        self.db.execute("UPDATE chats SET updated_at = ?, leaf = ? WHERE id = ?", (now, cursor.lastrowid, chat_id))
+        self.db.execute("UPDATE chats SET updated_at = ?, leaf = ?, replying = 0 WHERE id = ?", (now, cursor.lastrowid, chat_id))
         row = self.db.execute("SELECT * FROM messages WHERE id = ?", (cursor.lastrowid,)).fetchone()
         return _message(row)
 
@@ -335,9 +356,10 @@ class Store:
 
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
+    chat.pop("replying", None)  # only for a restart: the server knows what is running
     if "config" in chat:
         chat["config"] = json.loads(chat["config"] or "{}")
-    for key in ("pinned", "archived"):
+    for key in ("pinned", "archived", "asks", "unread"):
         if key in chat:
             chat[key] = bool(chat[key])
     return chat

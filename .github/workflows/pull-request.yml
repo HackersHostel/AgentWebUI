@@ -1,0 +1,17 @@
+# Welcome people who open their first pull request. What it does is in the HackersHostel/workflows repository, shared by
+# all our public repositories.
+name: Pull request
+
+on:
+  # Runs with write access, even for a fork, so that it can comment. Never check out or run the pull request's code.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  pull-request:
+    permissions:
+      pull-requests: write # to comment
+    # Follows main on purpose, so a change there reaches every repository. It is our own repository.
+    uses: HackersHostel/workflows/.github/workflows/pull-request.yml@main # zizmor: ignore[unpinned-uses]
