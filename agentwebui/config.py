@@ -6,7 +6,8 @@ Agents:  AGENT_<ID>_COMMAND (an ACP agent's command line), AGENT_<ID>_NAME, AGEN
          AGENT_<ID>_MODELS (comma list; the only models the page offers for that agent),
          AGENT_<ID>_PROVIDER (optional provider switcher command; see provider_switch.py),
          AGENT_<ID>_LOGO (a file path or an https:// URL),
-         AGENT_<ID>_OUTPUT (optional command that prints a background task's output; see tasks.py)
+         AGENT_<ID>_OUTPUT (optional command that prints a background task's output; see tasks.py),
+         AGENT_<ID>_SUGGESTIONS (true: ask the agent to suggest your next message; off by default)
 Files:   FILES_ROOTS (folders the file manager may open and agents may work in; else WORKSPACE_DIR and agent folders)
          FOLDER_COMMAND (prints the folder a new agent chat starts in)
 A value may name another variable as ${NAME}, so keys can stay in the shell environment.
@@ -51,6 +52,7 @@ class Agent:
     provider_command: tuple[str, ...] = ()  # optional `state` / `switch <id>` helper; empty: no switcher
     logo: str = ""  # a file path or an https:// URL, in place of the logo the page picks itself
     output_command: tuple[str, ...] = ()  # prints a background task's output; empty: the page reads the file
+    suggestions: bool = False  # ask the agent to suggest the next message, which can cost a model request per reply
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,8 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
             agents.append(Agent(ident, values.get("NAME") or ident, command,
                                 os.path.expanduser(values.get("CWD") or workspace), values.get("MODEL", ""), models,
                                 values.get("MODE", ""), provider_command, values.get("LOGO", "").strip(),
-                                output_command=tuple(shlex.split(values.get("OUTPUT", "")))))
+                                output_command=tuple(shlex.split(values.get("OUTPUT", ""))),
+                                suggestions=_yes(values.get("SUGGESTIONS", ""))))
 
     try:
         port = int(env.get("PORT", "3000"))

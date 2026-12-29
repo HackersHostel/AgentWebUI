@@ -55,7 +55,7 @@ async def test_the_sidebar_can_be_resized(page):
 async def page(settings_for, aiohttp_server, tmp_path):
     """The home page, open in Chromium, with an agent that echoes, one that never finishes and one that asks. An
     error that nothing in the client caught fails the test."""
-    agents = tuple(Agent(mode, mode.title(), ("env", f"FAKE_MODE={mode}", sys.executable, FAKE_AGENT), str(tmp_path))
+    agents = tuple(Agent(mode, mode.title(), ("env", f"FAKE_MODE={mode}", sys.executable, FAKE_AGENT), str(tmp_path), suggestions=True)
                    for mode in ("echo", "slow", "full"))
     agents += (Agent("options", "Options", ("env", "FAKE_MODE=echo", "FAKE_CONFIG=options", sys.executable, FAKE_AGENT),
                      str(tmp_path)),)
@@ -235,6 +235,23 @@ async def test_a_failed_reply_is_announced_as_failed(page, monkeypatch):
         location.hash = `#/c/${id}`;
     }""", other)
     await page.wait_for_selector(".toast >> text=The reply in")
+
+
+async def test_a_suggested_message_fills_the_box_but_is_not_sent(page, monkeypatch):
+    monkeypatch.setenv("FAKE_SUGGEST", "run the tests")  # the agent starts with the first message
+    await show(page, await new_chat(page, "echo"))
+    await page.wait_for_selector(".composer:not(.big)")
+    await say(page, "one fish")
+    for take in (lambda: page.press("#composer", "Tab"), lambda: page.click("text=Use suggestion")):
+        await page.wait_for_selector("#composer[placeholder='run the tests']")
+        await take()
+        await page.wait_for_selector("text=Use suggestion", state="detached")
+        assert await page.input_value("#composer") == "run the tests"
+        await page.fill("#composer", "")
+    assert await page.locator(".msg-ai").count() == 1
+    await say(page, "two fish")
+    await page.wait_for_selector(".msg-ai >> text=two fish")
+    await page.wait_for_selector("#composer[placeholder='run the tests']")
 
 
 async def say(page, text: str) -> None:

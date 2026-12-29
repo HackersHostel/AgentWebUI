@@ -103,6 +103,7 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 | `POST /api/chats/{id}/queue/{item}/send` | Give a waiting message to the agent while it works, without stopping it. `204`; `404` when it was already sent; `409` when the agent can't take it now, and then it keeps waiting |
 | `POST /api/chats/{id}/queue/{item}/interrupt` | Stop the reply and send this waiting message right after it. The other waiting messages follow. `202`; `404` when it was already sent; `409` when no reply runs |
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
+| `GET /api/chats/{id}/suggestion` | The next message the agent suggests: `{"suggestion": "<text>"}`, or an empty text, as always without `AGENT_<ID>_SUGGESTIONS=true`. It can come a moment after the reply, so this waits up to 15 seconds for it. It is also `suggestion` in the chat's `agent` state, until the next message is sent. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
 | `GET /api/chats/{id}/tasks/{task}/output` | `{"output", "state"}`: the last 64 KB that a background task printed. `output` is `null` when there is none, or the page can't reach it. A file is read only from the chat's folder, the folders the page may open (`FILES_ROOTS`) and the system's temp folder. |
 | `POST /api/chats/{id}/cancel` | Stop the reply. `202`, or `204` when none is running |

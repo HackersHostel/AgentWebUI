@@ -141,6 +141,10 @@ class Rpc:
             self._send({"jsonrpc": "2.0", "id": message["id"], **reply})
 
 
+MAX_SUGGESTION = 500  # characters; a longer one does not fit the message box
+SUGGESTION_WAIT = 15  # seconds after a reply
+
+
 class Session:
     def __init__(self, cwd: str, models: tuple[str, ...] = ()) -> None:
         self.cwd = cwd
@@ -156,6 +160,21 @@ class Session:
         self.config: list[dict[str, Any]] | None = None  # the agent's configOptions, as received
         self.legacy_model = False  # options came from the older `models` shape: switch with session/set_model
         self.commands: list[dict[str, Any]] = []
+        self.suggestion = ""  # the next message the agent suggests, until one is sent
+        self.suggested = asyncio.Event()
+
+    def suggest(self, raw: Any) -> None:
+        """Keep the first suggestion that is plain text. An empty list withdraws the last one."""
+        self.suggestion = ""
+        for entry in raw if isinstance(raw, list) else []:
+            blocks = entry.get("prompt") if isinstance(entry, dict) else None
+            if isinstance(blocks, list) and blocks and all(
+                    isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str) for b in blocks):
+                text = "".join(b["text"] for b in blocks).strip()
+                if 0 < len(text) <= MAX_SUGGESTION:
+                    self.suggestion = text
+                    self.suggested.set()
+                    return
 
     def set_modes(self, raw: Any) -> None:
         if isinstance(raw, dict) and isinstance(raw.get("availableModes"), list):
@@ -359,7 +378,8 @@ class AgentProcess:
                 result = await self.rpc.request("initialize", {
                     "protocolVersion": PROTOCOL_VERSION,
                     "clientCapabilities": {"fs": {"readTextFile": True, "writeTextFile": True}, "terminal": False,
-                                           "_meta": tasks.CAPABILITY},
+                                           "_meta": tasks.CAPABILITY,
+                                           **({"session": {"promptSuggestions": {}}} if self.spec.suggestions else {})},
                     "clientInfo": {"name": "agentwebui", "version": __version__}}, timeout=60)
             except (RpcError, TimeoutError) as exc:
                 await self.stop()
@@ -480,6 +500,8 @@ class AgentProcess:
         session.tasks = {key: task for key, task in session.tasks.items() if task["state"] == "running"}
         session.turn = turn
         session.fresh = False
+        session.suggestion = ""
+        session.suggested.clear()
         try:
             result = await self.rpc.request("session/prompt", {"sessionId": session_id, "prompt": blocks},
                                             timeout=None)
@@ -574,7 +596,19 @@ class AgentProcess:
                 "modes": session.modes if session else None,
                 "config": session.config if session else None,
                 "commands": session.commands if session else [],
+                "suggestion": session.suggestion if session else "",
                 "quota": self.quota, "quotaStale": self.quota_stale}
+
+    async def suggestion(self, session_id: str) -> str:
+        """The next message the agent suggests. It can come a moment after the reply, so this waits for it."""
+        session = self.sessions.get(session_id) if self.running else None
+        if session is None or session.turn or not self.spec.suggestions:
+            return ""
+        try:
+            await asyncio.wait_for(session.suggested.wait(), SUGGESTION_WAIT)
+        except TimeoutError:
+            return ""
+        return "" if session.turn else session.suggestion
 
     def _why(self, exc: Exception) -> str:
         if isinstance(exc, TimeoutError):
@@ -624,6 +658,8 @@ class AgentProcess:
             self._cache(session)
             if session.turn:
                 session.turn.emit("config", config=session.config, modes=session.modes)
+        elif kind == "prompt_suggestions_update" and self.spec.suggestions:
+            session.suggest(update.get("suggestions"))
         elif kind == "available_commands_update":
             session.commands = [{"name": str(c.get("name")), "description": str(c.get("description") or ""),
                                  "hint": str((c.get("input") or {}).get("hint") or "")

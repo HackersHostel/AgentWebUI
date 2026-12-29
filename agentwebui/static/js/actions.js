@@ -222,12 +222,21 @@ function fold(live, event) {
 // What the agent reported during the turn becomes part of the chat's agent state when the turn ends.
 function agentState(chat, live) {
   if (chat.kind !== 'agent') return chat.agent;
-  const next = { ...(chat.agent || {}), connected: true };
+  const next = { ...(chat.agent || {}), connected: true, suggestion: '' }; // the last one was for the message before
   if (live.modes) next.modes = live.modes;
   if (live.config) next.config = live.config;
   if (live.commands) next.commands = live.commands;
   if (live.quota !== undefined) { next.quota = live.quota; next.quotaStale = false; }
   return next;
+}
+
+// An agent can suggest your next message. It comes a moment after the reply, when its events have ended.
+async function loadSuggestion(id) {
+  try {
+    const { suggestion } = await api(`/api/chats/${id}/suggestion`);
+    const { chat, live } = store.get();
+    if (suggestion && chat?.id === id && chat.agent && !live[id]?.running) store.set({ chat: { ...chat, agent: { ...chat.agent, suggestion } } });
+  } catch { /* none, then */ }
 }
 
 async function follow(id, response) {
@@ -271,6 +280,7 @@ async function follow(id, response) {
       // An agent can name the chat a moment after a short reply.
       if (!titled && store.get().chats.some((c) => c.id === id && c.kind === 'agent')) setTimeout(loadChats, 5000);
       notifyDone(id, live);
+      if (store.get().chat?.id === id && store.get().chat.kind === 'agent') loadSuggestion(id);
     }
     if (events.some((e) => e.type === 'permission')) notifyWaiting(id);
     if (events.some((e) => e.type === 'permission_answered')) loadChats();
