@@ -66,11 +66,13 @@ async function withBadge(url) {
   const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
   const c = canvas.getContext('2d');
   const circle = (r) => { c.beginPath(); c.arc(43, 21, r, 0, 2 * Math.PI); c.fill(); };
-  const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // The icon's tile has the accent color, so the dot is light and the symbol has the accent. Read while drawing:
+  // a new theme isn't on the page yet when this starts.
+  const accent = () => (shown.theme === 'hc' ? '#000000' : getComputedStyle(document.documentElement).getPropertyValue('--ac').trim());
   const mark = () => {
-    c.fillStyle = color(`--flag-${kind}`);
+    c.fillStyle = '#f1f1f5';
     circle(21);
-    c.fillStyle = color(`--flag-${kind}-tx`);
+    c.fillStyle = accent();
     c.font = '800 38px system-ui, sans-serif';
     c.textAlign = 'center';
     c.fillText(kind === 'wait' ? '!' : '?', 43, 35);
