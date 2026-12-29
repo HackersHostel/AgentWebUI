@@ -81,7 +81,8 @@ an empty `providers` array and an `error` message.
 |---|---|
 | `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting` and `queued` (the messages waiting for its reply to end) |
 | `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary"}`. `201` |
-| `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state |
+| `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state. With `?limit=<n>`, only the newest messages; `earlier` says how many came before them. With `&from=<message id>`, at least from that message on |
+| `GET /api/chats/{id}/messages?before=<message id>&limit=<n>` | The messages before that one: `{"messages", "earlier"}`. All of them without `limit` |
 | `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, `unread`, or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
 | `DELETE /api/chats/{id}` | Delete it and its files. `409` while a reply runs. `204` |
 | `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. With `{"target": "agent:<id>"}` the copy is for that agent, in the same folder with the agent's own settings; its first prompt includes the text of the copied messages, up to 100,000 characters, newest first. `201` |

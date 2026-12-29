@@ -337,6 +337,9 @@ function ChatSettings() {
           ${LENGTHS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></div>
       <div class="srow"><div class="lab"><div class="t">Send with Enter</div><div class="sub">${prefs.enterToSend ? 'Shift + Enter adds a new line.' : `${mod}Enter sends; Enter adds a new line.`}</div></div>
         <${Switch} on=${prefs.enterToSend} label="Send with Enter" onChange=${(v) => setChatPrefs({ enterToSend: v })} /></div>
+      <div class="srow"><div class="lab"><div class="t">Messages a chat opens with</div><div class="sub">Long chats open faster with fewer. Older messages load as you scroll up.</div></div>
+        <select class="sel" style="width: 200px" aria-label="Messages a chat opens with" value=${String(prefs.openWith)} onChange=${(e) => setChatPrefs({ openWith: +e.target.value })}>
+          ${[30, 50, 100, 200, 0].map((n) => html`<option value=${String(n)}>${n ? `The newest ${n}` : 'All messages'}</option>`)}</select></div>
       <div class="srow"><div class="lab"><div class="t">Start page</div><div class="sub">What opens when you launch the app.</div></div>
         <div class="seg" role="radiogroup" aria-label="Start page">${[['new', 'A new chat'], ['last', 'The last chat']].map(([id, label]) => html`<button key=${id} role="radio"
           aria-checked=${prefs.startPage === id} class=${prefs.startPage === id ? 'on' : ''} onClick=${() => setChatPrefs({ startPage: id })}>${label}</button>`)}</div></div>

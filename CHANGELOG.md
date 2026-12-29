@@ -10,6 +10,8 @@ change settings or behavior, and its entry says how.
 
 - **Continue with another agent** in a chat's menu: a copy of the chat with the agent you pick, which gets the text of
   the conversation with your first message there, as a record that asks for nothing and approves nothing.
+- A long chat opens with its newest 50 messages. Older ones load as you scroll up, or all at once with **Load all**.
+  **Settings › Chat** changes the number or turns the limit off.
 - `AGENT_<ID>_MODE`: new chats with that agent start in this mode (its id or name, e.g. "Accept all edits") instead of
   the agent's own default.
 - **Open** on a file a reply hands you: Markdown is shown rendered and any other text as it is, HTML included, with Copy

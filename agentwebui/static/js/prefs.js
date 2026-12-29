@@ -115,6 +115,7 @@ export const CHAT_DEFAULTS = {
   voiceLang: '', voiceName: '', autoRead: false, rate: 1,
   notifyFinish: true, notifyFail: true, notifyWaiting: true, inApp: true,
   hiddenModels: {},
+  openWith: 50, // how many messages a chat opens with; 0: all
 };
 
 export function loadChatPrefs() {

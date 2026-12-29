@@ -126,6 +126,7 @@ def create_app(settings: Settings) -> web.Application:
         web.get("/api/chats", list_chats),
         web.post("/api/chats", create_chat),
         web.get("/api/chats/{id}", get_chat),
+        web.get("/api/chats/{id}/messages", earlier_messages),
         web.patch("/api/chats/{id}", update_chat),
         web.delete("/api/chats/{id}", delete_chat),
         web.post("/api/chats/{id}/clone", clone_chat),
@@ -656,10 +657,28 @@ def _overlay(options: list[dict[str, Any]] | None, values: dict[str, Any]) -> li
     return out
 
 
+def _whole(request: web.Request, name: str) -> int | None:
+    value = request.query.get(name)
+    if value is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,15}", value):
+        raise web.HTTPUnprocessableEntity(text=json.dumps({"error": f"{name} takes a whole number"}), content_type="application/json")
+    return int(value)
+
+
+async def earlier_messages(request: web.Request) -> web.Response:
+    """What came before a message: the page asks for it when you scroll up in a long chat."""
+    chat = _chat_or_404(request)
+    messages, earlier = _store(request.app, chat["id"]).newest(
+        chat["id"], _whole(request, "limit") or 0, before=_whole(request, "before"))
+    return web.json_response({"messages": messages, "earlier": earlier})
+
+
 async def get_chat(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
-    store = _store(request.app, chat["id"])
-    body = {**_live(request.app, chat), "messages": store.messages(chat["id"])}
+    messages, earlier = _store(request.app, chat["id"]).newest(
+        chat["id"], _whole(request, "limit") or 0, start=_whole(request, "from"))
+    body = {**_live(request.app, chat), "messages": messages, "earlier": earlier}
     if chat["kind"] == "agent":
         process = request.app[AGENTS].get(chat["target"])
         state = process.state(chat["session_id"]) if process else None

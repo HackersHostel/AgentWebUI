@@ -121,10 +121,30 @@ export function newChat(target, { temporary = false, project = null } = {}) {
   requestAnimationFrame(() => document.getElementById('composer')?.focus());
 }
 
+const oldestLoaded = (chat) => chat?.messages?.find((m) => typeof m.id === 'number')?.id;
+
+// Read the messages before the ones on screen: the next few, or all of them.
+export async function loadEarlier(id, all = false) {
+  const { chat, chatPrefs } = store.get();
+  if (chat?.id !== id || !chat.earlier || chat.readingEarlier) return;
+  const first = oldestLoaded(chat);
+  const show = (change) => {
+    const now = store.get().chat;
+    if (now?.id === id) store.set({ chat: { ...now, readingEarlier: false, ...(oldestLoaded(now) === first ? change(now) : {}) } });
+  };
+  store.set({ chat: { ...chat, readingEarlier: true, earlierFailed: false } });
+  try {
+    const { messages, earlier } = await api(`/api/chats/${id}/messages?before=${first}${all ? '' : `&limit=${chatPrefs?.openWith || 50}`}`);
+    show((now) => ({ messages: [...messages, ...now.messages], earlier }));
+  } catch { show(() => ({ earlierFailed: true })); }
+}
+
 export async function openChat(id) {
   if (store.get().chat?.id !== id) store.set({ chat: { id, loading: true, messages: [] } });
   try {
-    const chat = await api(`/api/chats/${id}`);
+    const limit = store.get().chatPrefs?.openWith ?? 50;
+    const first = oldestLoaded(store.get().chat); // a chat that is read again keeps the older messages you loaded
+    const chat = await api(`/api/chats/${id}${limit ? `?limit=${limit}${first ? `&from=${first}` : ''}` : ''}`);
     if (store.get().route.id !== id) return;
     if (chat.unread && onScreen() === id) {
       read(chat);
@@ -394,7 +414,7 @@ export async function showVersion(chatId, messageId) {
   try {
     const { messages } = await api(`/api/chats/${chatId}/version`, { method: 'POST', body: { message: messageId } });
     const chat = store.get().chat;
-    if (chat?.id === chatId) store.set({ chat: { ...chat, messages } });
+    if (chat?.id === chatId) store.set({ chat: { ...chat, messages, earlier: 0 } });
   } catch (e) { toast(e.message); }
 }
 
@@ -590,7 +610,8 @@ export async function deleteChat(id) {
 // Markdown or JSON of the thread on screen, downloaded by the browser.
 export async function exportChat(id, format) {
   try {
-    const chat = store.get().chat?.id === id ? store.get().chat : await api(`/api/chats/${id}`);
+    const open = store.get().chat;
+    const chat = open?.id === id && !open.loading && !open.earlier ? open : await api(`/api/chats/${id}`); // all of it
     const name = (chat.title || 'chat').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'chat';
     if (format === 'json') {
       saveFile(`${name}.json`, JSON.stringify({ title: chat.title, kind: chat.kind, target: chat.target, cwd: chat.cwd, created_at: chat.created_at,
