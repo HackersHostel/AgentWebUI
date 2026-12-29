@@ -29,6 +29,7 @@ class Turn:
         self.on_ask: Callable[[], None] | None = None
         self.events: list[dict[str, Any]] = []
         self.parts: list[dict[str, Any]] = []
+        self.restarted = False  # ended because the server stops
         self.text = ""
         self.done = False
         self.cancelled = False

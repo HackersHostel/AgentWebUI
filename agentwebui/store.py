@@ -68,7 +68,8 @@ CREATE INDEX IF NOT EXISTS files_chat ON files (chat_id);
 
 # Columns added after the first release, so an existing chats.db gains them on start.
 COLUMNS = {
-    "chats": [("config", "TEXT NOT NULL DEFAULT '{}'"), ("pinned", "INTEGER NOT NULL DEFAULT 0"),
+    "chats": [("replying", "INTEGER NOT NULL DEFAULT 0"),  # the message a reply is running for
+              ("config", "TEXT NOT NULL DEFAULT '{}'"), ("pinned", "INTEGER NOT NULL DEFAULT 0"),
               ("archived", "INTEGER NOT NULL DEFAULT 0"), ("project_id", "TEXT NOT NULL DEFAULT ''"),
               ("leaf", "INTEGER NOT NULL DEFAULT 0")],
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
@@ -174,6 +175,14 @@ class Store:
                 break
         return self.get_chat(copy["id"])
 
+    def set_replying(self, chat_id: str, message_id: int) -> None:
+        """Note that a reply to this message is running. Saving the reply clears it."""
+        self.db.execute("UPDATE chats SET replying = ? WHERE id = ?", (message_id, chat_id))
+
+    def interrupted(self) -> list[tuple[str, int]]:
+        """The chats whose reply never ended, each with the message it was for. Only right before any reply starts."""
+        return [(row["id"], row["replying"]) for row in self.db.execute("SELECT id, replying FROM chats WHERE replying")]
+
     # --- messages ---
     def _all(self, chat_id: str) -> list[dict[str, Any]]:
         rows = self.db.execute("SELECT * FROM messages WHERE chat_id = ? ORDER BY id", (chat_id,)).fetchall()
@@ -213,7 +222,7 @@ class Store:
         cursor = self.db.execute(
             "INSERT INTO messages (chat_id, role, content, parts, meta, parent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (chat_id, role, content, json.dumps(parts or []), json.dumps(meta or {}), parent, now))
-        self.db.execute("UPDATE chats SET updated_at = ?, leaf = ? WHERE id = ?", (now, cursor.lastrowid, chat_id))
+        self.db.execute("UPDATE chats SET updated_at = ?, leaf = ?, replying = 0 WHERE id = ?", (now, cursor.lastrowid, chat_id))
         row = self.db.execute("SELECT * FROM messages WHERE id = ?", (cursor.lastrowid,)).fetchone()
         return _message(row)
 
@@ -304,6 +313,7 @@ class Store:
 
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
+    chat.pop("replying", None)  # only for a restart: the server knows what is running
     if "config" in chat:
         chat["config"] = json.loads(chat["config"] or "{}")
     for key in ("pinned", "archived"):

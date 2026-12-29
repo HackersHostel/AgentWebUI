@@ -211,6 +211,8 @@ A saved message has `id`, `chat_id`, `role` (`user` or `assistant`), `content` (
 are what the page draws: `text`, `thought` (with `seconds`), `plan`, `tool`, `permission`, `file` and `outputs`. Its
 `meta` can hold `model` or `agent` and `agent_model`, `usage`, `finish` or `stop_reason`, `seconds`, and `error`.
 
+When a restart ended a reply, its `meta` also has `restarted`.
+
 ### Account quota
 
 An ACP agent can advertise `agentCapabilities.quota` and answer the connection-wide `quota/status` request (for
