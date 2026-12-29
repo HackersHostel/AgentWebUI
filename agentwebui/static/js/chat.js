@@ -10,8 +10,53 @@ import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, n
 import { SystemState } from './states.js';
 import { speak } from './voice.js';
 
+// A message is drawn again only when something it shows has changed, not at every word of a new reply.
+function useKept(chatId) {
+  const kept = useRef({});
+  if (kept.current.id !== chatId) kept.current = { id: chatId, rows: new Map() };
+  return (message, uses, draw) => {
+    const old = kept.current.rows.get(message.id);
+    if (old && old.uses.every((x, i) => x === uses[i])) return old.row;
+    const row = draw();
+    kept.current.rows.set(message.id, { uses, row });
+    return row;
+  };
+}
+
+// A long chat shows its newest messages at once. The older ones are added above them right after, a few at a time,
+// without moving what you're reading. Returns the index of the first message to draw.
+const AT_ONCE = 10;
+function useNewestFirst(chat, scroller, stick) {
+  const top = useRef({});
+  const before = useRef(null);
+  const [, redraw] = useState(0);
+  const messages = (!chat?.loading && chat?.messages) || [];
+  const ready = messages.length > 0;
+  if (top.current.chat !== chat?.id || !ready) top.current = { chat: chat?.id };
+  if (ready && top.current.message === undefined) top.current.message = messages[Math.max(0, messages.length - AT_ONCE)].id;
+  // The message may be gone, for example when another version is shown.
+  const from = Math.max(0, messages.findIndex((m) => m.id === top.current.message));
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && before.current && !stick.current) el.scrollTop = before.current.top + el.scrollHeight - before.current.height;
+    before.current = null;
+  });
+  useEffect(() => {
+    if (from <= 0) return undefined;
+    const timer = setTimeout(() => {
+      const el = scroller.current;
+      if (el) before.current = { top: el.scrollTop, height: el.scrollHeight };
+      top.current.message = messages[Math.max(0, from - AT_ONCE)].id;
+      redraw((n) => n + 1);
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [chat?.id, from]);
+  return from;
+}
+
 export function ChatScreen() {
-  const { chat, live, inspector } = useStore((s) => ({ chat: s.chat, live: s.chat ? s.live[s.chat.id] : null, inspector: s.inspector }));
+  const { chat, live, inspector, config } = useStore((s) => ({ chat: s.chat, live: s.chat ? s.live[s.chat.id] : null, inspector: s.inspector, config: s.config }));
+  const keep = useKept(chat?.id);
   const scroller = useRef(null);
   const stick = useRef(true);
   const [announce, setAnnounce] = useState('');
@@ -21,6 +66,7 @@ export function ChatScreen() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   });
   useEffect(() => { stick.current = true; }, [chat?.id]);
+  const from = useNewestFirst(chat, scroller, stick);
   useEffect(() => {
     if (wasRunning.current && !live?.running) {
       setAnnounce(live?.error ? 'The reply failed.' : 'Reply finished.');
@@ -38,6 +84,15 @@ export function ChatScreen() {
   const messages = (!chat.loading && chat.messages) || [];
   const showLive = !chat.loading && live && (live.running || live.error) && live.parts;
   const lastReal = messages.reduce((n, m, i) => (m.role === 'note' ? n : i), -1);
+  const running = !!live?.running;
+  const rows = messages.slice(from).flatMap((m, n) => {
+    const i = from + n, last = !showLive && i === lastReal;
+    const row = keep(m, [m, chat.target, chat.cwd, config, running, last], () => (m.role === 'note' ? html`<${NoteLine} key=${m.id} text=${m.content} />`
+      : m.role === 'user'
+      ? html`<${UserMessage} key=${m.id} chat=${chat} message=${m} running=${running} />`
+      : html`<${Reply} key=${m.id} chat=${chat} message=${m} last=${last} />`));
+    return [row];
+  });
   return html`<div class="chat-screen">
     <${ChatHeader} chat=${chat} live=${live} />
     ${chat.temporary && html`<div class="banner temp"><${Icon} name="temporary" /><span>Temporary chat. It isn’t saved and disappears when you leave it.</span></div>`}
@@ -46,10 +101,7 @@ export function ChatScreen() {
         <div class="messages" ref=${scroller} onScroll=${onScroll} aria-busy=${!!live?.running}>
           <div class="column">
             ${chat.loading && html`<div class="skeleton"><span></span><span></span><span style="width: 40%"></span></div>`}
-            ${messages.map((m, i) => (m.role === 'note' ? html`<${NoteLine} key=${m.id} text=${m.content} />`
-              : m.role === 'user'
-              ? html`<${UserMessage} key=${m.id} chat=${chat} message=${m} running=${!!live?.running} />`
-              : html`<${Reply} key=${m.id} chat=${chat} message=${m} last=${!showLive && i === lastReal} />`))}
+            ${rows}
             ${showLive && html`<${Reply} key="live" chat=${chat} live=${live} last=${true} />`}
           </div>
         </div>

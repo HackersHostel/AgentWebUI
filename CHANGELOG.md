@@ -51,6 +51,8 @@ change settings or behavior, and its entry says how.
   login cookie and got the login page.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
+- A long chat opens much faster: its newest messages show at once, and the older ones are added above them right
+  after. A new reply no longer draws the messages before it again.
 - An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
   current.
 - A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that

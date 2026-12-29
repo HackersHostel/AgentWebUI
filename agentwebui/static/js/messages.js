@@ -304,8 +304,10 @@ function ToolCall({ part }) {
   useEffect(() => { if (failed) setOpen(true); }, [failed]);
   const running = part.status === 'in_progress' || part.status === 'pending';
   const hasBody = part.input || part.output || part.diffs.length || part.locations.length;
-  const added = part.diffs.reduce((n, d) => n + diffLines(d.old, d.new).filter((l) => l.t === 'a').length, 0);
-  const removed = part.diffs.reduce((n, d) => n + diffLines(d.old, d.new).filter((l) => l.t === 'd').length, 0);
+  const [added, removed] = useMemo(() => {
+    const lines = part.diffs.flatMap((d) => diffLines(d.old, d.new));
+    return ['a', 'd'].map((t) => lines.filter((l) => l.t === t).length);
+  }, [part.diffs]);
   return html`<div class="blk">
     <button class="bh" aria-expanded=${open} onClick=${() => hasBody && setOpen(!open)} style=${hasBody ? '' : 'cursor: default'}>
       <${Icon} name="chevron-right" class="chev" style=${hasBody ? '' : 'visibility: hidden'} />
@@ -325,8 +327,22 @@ function ToolCall({ part }) {
 
 // Line diff: longest common subsequence for ordinary files, a plain replace for very large ones.
 export function diffLines(oldText, newText) {
-  const a = (oldText || '').split('\n'), b = (newText || '').split('\n');
+  let a = (oldText || '').split('\n'), b = (newText || '').split('\n');
   if (!oldText) return b.map((l) => ({ t: 'a', l }));
+  // An edit usually changes a few lines of a long file: only the lines between the first and last change are compared.
+  let head = 0, tail = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  if (head || tail) {
+    const same = (lines) => lines.map((l) => ({ t: 'c', l }));
+    const [start, end] = [a.slice(0, head), a.slice(a.length - tail)];
+    a = a.slice(head, a.length - tail); b = b.slice(head, b.length - tail);
+    return [...same(start), ...changedLines(a, b), ...same(end)];
+  }
+  return changedLines(a, b);
+}
+
+function changedLines(a, b) {
   if (a.length * b.length > 4e6) return [...a.map((l) => ({ t: 'd', l })), ...b.map((l) => ({ t: 'a', l }))];
   const m = a.length, n = b.length;
   const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
