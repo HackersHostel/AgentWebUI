@@ -1,6 +1,7 @@
 // Everything the screens do: load, send, stream, stop, answer, retry, switch, and move between screens.
 import { api, readEvents, store, local, drafts, navigate, toast, ApiError, readBase64, saveFile } from './lib.js';
 import { logoUrl } from './brand.js';
+import { confirm } from './ui.js';
 
 export async function loadConfig() {
   const config = await api('/api/config');
@@ -500,6 +501,22 @@ export const renameChat = (id, title) => updateChat(id, { title });
 export const pinChat = (id, pinned) => updateChat(id, { pinned }, pinned ? 'Pinned.' : 'Unpinned.');
 export const archiveChat = (id, archived) => updateChat(id, { archived }, archived ? 'Archived. Find it under Archived in the sidebar.' : 'Moved back to your chats.');
 export const moveToProject = (id, projectId) => updateChat(id, { project_id: projectId || '' }, projectId ? 'Moved to the project.' : 'Removed from the project.');
+
+// A copy of the chat with another agent, which gets the messages as a record with the first one sent there.
+export function continueWith(chat) {
+  openPicker({ value: chatTarget(chat), chat: { kind: 'agent' }, onPick: (target) => {
+    const name = describeTarget(target)?.name || 'this agent';
+    confirm({ title: `Continue with ${name}?`, action: 'Continue',
+      body: `This opens a copy of the chat. Your first message there also sends ${name} the text of this conversation, which goes to the company or server that runs its model. Attached files and tool output aren’t sent. This chat stays as it is.`,
+      onConfirm: async () => {
+        try {
+          const copy = await api(`/api/chats/${chat.id}/clone`, { method: 'POST', body: { target } });
+          await loadChats();
+          navigate(`#/c/${copy.id}`);
+        } catch (e) { toast(e.message); }
+      } });
+  } });
+}
 
 export async function cloneChat(id) {
   try {

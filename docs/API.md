@@ -84,7 +84,7 @@ an empty `providers` array and an `error` message.
 | `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state |
 | `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, `unread`, or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
 | `DELETE /api/chats/{id}` | Delete it and its files. `409` while a reply runs. `204` |
-| `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. `201` |
+| `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. With `{"target": "agent:<id>"}` the copy is for that agent, in the same folder with the agent's own settings; its first prompt includes the text of the copied messages, up to 100,000 characters, newest first. `201` |
 | `GET /api/search?q=` | Chats whose title or messages match |
 
 In a chat, `waiting` means that an agent needs your approval, and `asks` that the last reply has a question with
@@ -223,7 +223,7 @@ A message the agent got while it worked is a part of that reply: `user`, with `t
 A saved message has `id`, `chat_id`, `role` (`user` or `assistant`), `content` (the text), `parts`, `meta`,
 `created_at`, `parent` (the message it follows) and `siblings` (the ids of its other versions). A reply's `parts`
 are what the page draws: `text`, `thought` (with `seconds`), `plan`, `tool`, `permission`, `file` and `outputs`. Its
-`meta` can hold `model` or `agent` and `agent_model`, `usage`, `finish` or `stop_reason`, `seconds`, and `error`.
+`meta` can hold `model` or `agent` and `agent_model`, `usage`, `finish` or `stop_reason`, `seconds`, and `error`. `carried` marks a message copied from a chat with another agent.
 
 When a restart ended a reply, its `meta` also has `restarted`.
 

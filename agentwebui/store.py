@@ -171,14 +171,18 @@ class Store:
             out.append({**chat, "snippet": snippet, "in_title": needle.lower() in chat["title"].lower()})
         return out
 
-    def clone_chat(self, chat_id: str, title: str, upto: int | None = None) -> dict[str, Any] | None:
-        """A copy of the thread on screen (up to and including `upto`), as a new chat with no agent session."""
+    def clone_chat(self, chat_id: str, title: str, upto: int | None = None,
+                   agent: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """A copy of the thread on screen (up to and including `upto`), as a new chat with no agent session.
+        With `agent` (`target`, `cwd`, `config`) the copy is for that agent, and its messages are marked `carried`."""
         chat = self.get_chat(chat_id)
         if chat is None:
             return None
-        copy = self.create_chat(chat["kind"], chat["target"], chat["cwd"], title, chat["config"], chat["project_id"])
+        to = {"kind": "agent", **agent} if agent else chat
+        copy = self.create_chat(to["kind"], to["target"], to["cwd"], title, to["config"], chat["project_id"])
         for message in self.messages(chat_id):
-            self.add_message(copy["id"], message["role"], message["content"], message["parts"], message["meta"])
+            meta = {k: v for k, v in message["meta"].items() if k != "carried"} | ({"carried": True} if agent else {})
+            self.add_message(copy["id"], message["role"], message["content"], message["parts"], meta)
             if message["id"] == upto:
                 break
         return self.get_chat(copy["id"])

@@ -195,6 +195,24 @@ async def say(page, text: str) -> None:
     await page.press("#composer", "Enter")
 
 
+async def test_continuing_a_chat_with_another_agent(page):
+    chat = await new_chat(page, "echo")
+    await show(page, chat)
+    await say(page, "one fish")
+    await page.wait_for_selector(".msg-ai >> text=one fish")
+    await page.reload()
+    await page.hover(".row-wrap")
+    await page.click("[aria-label^='Actions for']")
+    await page.click("text=Continue with another agent")
+    await page.click(".picker .row >> text=Slow")
+    await page.wait_for_selector("text=Continue with Slow?")
+    await page.click(".dlg >> text='Continue'")
+    await page.wait_for_selector("text=From an earlier chat. Slow gets it")
+    await page.wait_for_selector(".msg-ai >> text=one fish")
+    assert await page.locator(".agent-head").all_inner_texts() == ["Echo\nfrom an earlier chat"]
+    assert chat not in page.url
+
+
 async def test_a_reply_shows_and_is_there_after_switching_chats(page):
     first, second = await new_chat(page, "echo"), await new_chat(page, "echo")
     await show(page, first)

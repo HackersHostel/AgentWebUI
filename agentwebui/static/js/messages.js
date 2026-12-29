@@ -87,7 +87,13 @@ export function Avatar({ chat }) {
     <${Icon} name="sparkle" size=${15} style="stroke-width: 2" /></span>`;
 }
 
-function AgentHead({ chat }) {
+function AgentHead({ chat, meta }) {
+  const config = useStore((s) => s.config);
+  if (meta.carried) {  // written before the chat continued with this agent
+    const by = meta.agent ? { name: meta.agent, agent: config?.agents.find((a) => a.name === meta.agent) } : meta.model && describeTarget(`model:${meta.model}`);
+    return html`<div class="agent-head"><${Logo} name=${meta.agent ? agentLogo(by.agent) : meta.model && targetLogo(`model:${meta.model}`, config)} tile size=${24} radius=${7} fallback=${AGENT_GRADIENT} icon="agent" iconSize=${14} />
+      <span style="font-weight: 500">${by?.name || 'Reply'}</span><span style="color: var(--tx-3)">from an earlier chat</span></div>`;
+  }
   const info = describeTarget(`agent:${chat.target}`);
   return html`<div class="agent-head"><${Logo} name=${agentLogo(info?.agent)} tile size=${24} radius=${7} fallback=${AGENT_GRADIENT} icon="agent" iconSize=${14} />
     <span style="font-weight: 500">${info?.name || chat.target}</span>
@@ -108,7 +114,7 @@ export function Reply({ chat, message, live, last }) {
   return html`<div class=${cx('msg-ai', isAgent && 'agent')}>
     <${Avatar} chat=${chat} />
     <div class="msg-body">
-      ${isAgent && html`<${AgentHead} chat=${chat} />`}
+      ${isAgent && html`<${AgentHead} chat=${chat} meta=${meta} />`}
       ${groupSteps(parts).map((item) => {
         const render = ({ part, i }) => {
           const first = part.type === 'permission' && part.state === 'waiting' && seenWaiting++ === 0;
@@ -478,7 +484,7 @@ function Actions({ chat, message, last }) {
   const more = useToggle();
   const meta = message.meta || {};
   const tokens = meta.usage && (meta.usage.completion_tokens ?? meta.usage.outputTokens ?? meta.usage.output_tokens);
-  const who = chat.kind === 'agent' ? [meta.agent, meta.agent_model].filter(Boolean).join(' · ') : describeTarget(`model:${meta.model || chat.target}`)?.name;
+  const who = chat.kind === 'agent' ? [meta.agent || meta.model, meta.agent_model].filter(Boolean).join(' · ') : describeTarget(`model:${meta.model || chat.target}`)?.name;
   const info = [who, tokens != null && `${tokens} tokens`, meta.seconds != null && secs(meta.seconds)].filter(Boolean).join(' · ');
   return html`<div class="msg-actions">
     <${Versions} chat=${chat} message=${message} />

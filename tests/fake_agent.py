@@ -1,5 +1,5 @@
 """A scripted ACP agent. FAKE_MODE: "full" (think, plan, ask, write a file, answer), "slow" (wait to be cancelled),
-"echo" (repeat the prompt), "media" (answer with an image and a link to a file it wrote).
+"echo" (repeat the prompt), "all" (repeat every text block of it), "fail" (the same, but the first prompt fails), "media" (answer with an image and a link to a file it wrote).
 FAKE_CONFIG: "options" (configOptions: a model, an effort that depends on the model, a toggle), "legacy" (the older
 `models` shape), unset (neither). Every method it receives is appended to $FAKE_LOG when set, and the kinds of
 blocks in each prompt as a `blocks:` line."""
@@ -18,6 +18,7 @@ QUOTA = os.environ.get("FAKE_QUOTA", "")  # "", "1", "update", "refresh" or "fai
 LOG = os.environ.get("FAKE_LOG")
 sessions: dict[str, str] = {}
 state: dict[str, dict] = {}  # per session: model, effort, fast
+failed: list[bool] = []
 quota_state = {"reads": 0, "notified": False}
 EFFORTS = {"opus": ["low", "high", "max"], "sonnet": ["low", "high"]}
 
@@ -150,7 +151,14 @@ def main() -> None:
             if QUOTA == "update" and not quota_state["notified"]:
                 quota_state["notified"] = True
                 send({"jsonrpc": "2.0", "method": "quota/status_update", "params": quota_snapshot()})
-            if MODE == "echo":
+            if MODE == "fail" and not failed:
+                failed.append(True)
+                send({"jsonrpc": "2.0", "id": number, "error": {"code": -32603, "message": "try again"}})
+            elif MODE in ("all", "fail"):
+                note(session, {"sessionUpdate": "agent_message_chunk",
+                               "content": {"type": "text", "text": text_of(params["prompt"])}})
+                send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
+            elif MODE == "echo":
                 said = text_of(params["prompt"][-1:])
                 if said == "change model" and CONFIG == "options":
                     state[session]["model"] = "sonnet"
