@@ -188,8 +188,8 @@ class Turn:
                             and not part.get("media_done"):
                         self.add_media(inner)
             part["output"] = "\n".join(t for t in texts if t)
-            if part["output"] == part.get("description"):
-                part["output"] = ""  # Claude Code sends the description here until there is output
+            if part["output"] == part.get("description") and part["status"] not in ("completed", "failed"):
+                part["output"] = ""  # some agents send the description here until there is output
             part["diffs"] = diffs
         elif isinstance(update.get("rawOutput"), (str, dict, list)) and not part["output"]:
             part["output"] = summarize(update["rawOutput"], 4000)
@@ -264,8 +264,9 @@ def summarize(value: Any, limit: int = 600) -> str:
 
 
 def _description(value: Any) -> str:
-    """What the agent says a call is for, when its input has that next to the command."""
-    text = value.get("description") if isinstance(value, dict) else None
+    """What the agent says a command is for, when its input has that next to the command. In the input of other
+    tools, a description can be anything, such as the text of a ticket."""
+    text = value.get("description") if isinstance(value, dict) and ("command" in value or "cmd" in value) else None
     return text.strip()[:600] if isinstance(text, str) else ""
 
 

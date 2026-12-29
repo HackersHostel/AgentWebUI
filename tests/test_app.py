@@ -134,6 +134,10 @@ async def test_what_a_command_is_for_shows_before_you_allow_it_and_not_as_its_ou
         assert await asked == "yes"
     turn.apply({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": text(".\n..")})
     assert (tool["description"], tool["output"]) == ("List all files", ".\n..")
+    # Without a command, a description is just data.
+    turn.apply({"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "create_ticket", "kind": "other",
+                "rawInput": {"name": "Door", "description": "It squeaks"}})
+    assert "description" not in turn.parts[-1]
 
 
 async def test_a_permission_request_shows_the_whole_command():
