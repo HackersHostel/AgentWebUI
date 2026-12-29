@@ -1,4 +1,4 @@
-# Look for unsafe settings in the workflows, such as an action that isn't pinned to a commit.
+# Look for unsafe settings in the workflows and in dependabot.yml, such as an action that isn't pinned to a commit.
 name: Workflows
 
 on:
@@ -22,5 +22,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the workflows
-        run: pipx run zizmor==1.33.1 --offline --min-severity medium .github/workflows
+      - name: Check the workflows and Dependabot
+        run: pipx run zizmor==1.33.1 --offline --min-severity medium .github

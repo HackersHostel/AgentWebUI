@@ -1,9 +1,10 @@
 // Boot, layout and global keys. The page opens straight into chat; a password, when set in .env, comes first.
 import { html, render, useEffect, store, useStore, local, cx, api } from './lib.js';
 import { applyPrefs, loadPrefs, loadChatPrefs } from './prefs.js';
-import { Sidebar, Rail } from './sidebar.js';
+import { Sidebar, SideGrip, Rail } from './sidebar.js';
 import { Home } from './home.js';
 import { ChatScreen } from './chat.js';
+import { FileView } from './messages.js';
 import { Settings } from './settings.js';
 import { ModelPicker } from './picker.js';
 import { Palette, Shortcuts } from './palette.js';
@@ -34,6 +35,7 @@ function Overlay() {
     case 'project': return html`<${ProjectDialog} project=${overlay.project} moveChat=${overlay.moveChat} onClose=${close} />`;
     case 'move': return html`<${MoveDialog} chat=${overlay.chat} onClose=${close} />`;
     case 'image': return html`<${Lightbox} ...${overlay} onClose=${close} />`;
+    case 'text': return html`<${FileView} ...${overlay} onClose=${close} />`;
     default: return null;
   }
 }
@@ -75,7 +77,7 @@ function Shell() {
   if (route.name === 'settings') return html`<div class="shell">${screen}</div>`;
   return html`<div class=${cx('shell', sidebar === 'rail' && 'collapsed')}>
     <a class="skip" href="#composer" onClick=${(e) => { e.preventDefault(); document.getElementById('composer')?.focus(); }}>Skip to message box</a>
-    <div class="side-slot">${sidebar === 'rail' ? html`<${Rail} />` : html`<${Sidebar} />`}</div>
+    <div class="side-slot">${sidebar === 'rail' ? html`<${Rail} />` : html`<${Sidebar} /><${SideGrip} />`}</div>
     <div class="rail-slot"><${Rail} /></div>
     ${drawer && html`<div class="scrim drawer-scrim" onClick=${() => store.set({ drawer: false })}></div><${Sidebar} drawer=${true} />`}
     <main class="main" id="main">
@@ -121,11 +123,14 @@ function App() {
     window.addEventListener('keydown', onKey);
     const online = () => { store.set({ offline: false }); loadChats(); };
     const offline = () => store.set({ offline: true });
+    const back = () => { if (store.get().signedIn && !document.hidden) loadChats(); }; // the open chat is read now
+    document.addEventListener('visibilitychange', back);
     window.addEventListener('online', online);
     window.addEventListener('offline', offline);
-    const poll = setInterval(() => { if (store.get().signedIn && !document.hidden) loadChats(); }, 15000);
+    // Also in a background tab: the symbol on its icon says that a chat needs you.
+    const poll = setInterval(() => { if (store.get().signedIn) loadChats(); }, 15000);
     const quotaPoll = setInterval(() => { if (store.get().signedIn && !document.hidden) refreshKnownQuotas(); }, 60000);
-    return () => { window.removeEventListener('keydown', onKey); clearInterval(poll); clearInterval(quotaPoll); };
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', back); clearInterval(poll); clearInterval(quotaPoll); };
   }, []);
   if (bootError) return html`<${SystemState} kind="error" detail=${bootError} />`;
   if (signedIn === false) return html`<${SignIn} /><${Toasts} />`;

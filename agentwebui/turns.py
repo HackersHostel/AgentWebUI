@@ -3,7 +3,8 @@ is building, and the permission questions it is waiting on.
 
 Parts are what the saved reply keeps and the page draws: text, thought (with how long it took), plan, tool (with
 its input, output, diffs and duration), permission (the question and the answer), file (an image or file the agent
-sent, saved on the server, or a file it points to) and outputs (the files it wrote in its folder)."""
+sent, saved on the server, or a file it points to), outputs (the files it wrote in its folder) and user (a message
+the agent got while it worked)."""
 from __future__ import annotations
 
 import asyncio
@@ -29,9 +30,11 @@ class Turn:
         self.on_ask: Callable[[], None] | None = None
         self.events: list[dict[str, Any]] = []
         self.parts: list[dict[str, Any]] = []
+        self.restarted = False  # ended because the server stops
         self.text = ""
         self.done = False
         self.cancelled = False
+        self.interrupted = False  # stopped to send a waiting message, so the waiting messages go on
         self.started = time.monotonic()
         self.task: asyncio.Task[None] | None = None
         self.questions: dict[str, asyncio.Future[str | None]] = {}
@@ -48,10 +51,11 @@ class Turn:
         wake, self._wake = self._wake, asyncio.Event()
         wake.set()
 
-    def finish(self) -> None:
+    def finish(self, following: bool = False) -> None:
+        """End the reply. `following`: a queued message was sent, so another reply is already running."""
         self._close_thought()
         self.done = True
-        self.emit("end")
+        self.emit("end", next=following)
 
     def touch(self, path: str) -> None:
         if path and path not in self.touched:
@@ -62,6 +66,11 @@ class Turn:
         if self.touched:
             part = self._add({"type": "outputs", "id": "outputs", "paths": list(self.touched)})
             self.emit("part", part=part)
+
+    def add_message(self, text: str, files: list[dict[str, Any]]) -> None:
+        """A message the agent got in the middle of this reply."""
+        part = self._add({"type": "user", "id": secrets.token_hex(6), "text": text, "files": files})
+        self.emit("part", part=part)
 
     def add_media(self, content: dict[str, Any]) -> dict[str, Any] | None:
         """An image, audio clip, embedded file or file link the agent sent. Bytes are saved, links are kept."""
@@ -161,6 +170,8 @@ class Turn:
         if part is None:
             part = self._add({"type": "tool", "id": call_id, "title": "", "kind": "", "status": "pending",
                               "input": "", "locations": [], "output": "", "diffs": []})
+        if described := _description(update.get("rawInput")):
+            part["description"] = described
         for field in ("title", "kind", "status"):
             if isinstance(update.get(field), str) and update[field]:
                 part[field] = update[field]
@@ -186,6 +197,8 @@ class Turn:
                             and not part.get("media_done"):
                         self.add_media(inner)
             part["output"] = "\n".join(t for t in texts if t)
+            if part["output"] == part.get("description") and part["status"] not in ("completed", "failed"):
+                part["output"] = ""  # some agents send the description here until there is output
             part["diffs"] = diffs
         elif isinstance(update.get("rawOutput"), (str, dict, list)) and not part["output"]:
             part["output"] = summarize(update["rawOutput"], 4000)
@@ -203,6 +216,7 @@ class Turn:
         tool = next((p for p in self.parts if p.get("type") == "tool" and p["id"] == tool_call.get("toolCallId")), {})
         part = self._add({
             "type": "permission", "id": question_id, "state": "waiting",
+            "description": _description(tool_call.get("rawInput")) or tool.get("description", ""),
             "title": str(tool_call.get("title") or tool.get("title") or "The agent wants to act"),
             "kind": str(tool_call.get("kind") or tool.get("kind") or ""),
             "input": summarize(tool_call["rawInput"], WHOLE_INPUT) if "rawInput" in tool_call
@@ -256,6 +270,13 @@ def summarize(value: Any, limit: int = 600) -> str:
         return json.dumps(value, ensure_ascii=False)[:limit]
     except (TypeError, ValueError):
         return str(value)[:limit]
+
+
+def _description(value: Any) -> str:
+    """What the agent says a command is for, when its input has that next to the command. In the input of other
+    tools, a description can be anything, such as the text of a ticket."""
+    text = value.get("description") if isinstance(value, dict) and ("command" in value or "cmd" in value) else None
+    return text.strip()[:600] if isinstance(text, str) else ""
 
 
 def _name_of(uri: Any) -> str:

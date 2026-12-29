@@ -59,6 +59,7 @@ curl -b jar http://127.0.0.1:3000/api/chats
 |---|---|
 | `GET /api/config` | Models, providers, agents (with their cached options), shared folders, brand and limits. `?refresh=1` asks the providers for their models again. |
 | `GET /api/agents/{id}/options` | The agent's options (models, effort, toggles): cached, or by starting the agent once. `?refresh=1` asks again. |
+| `GET /api/agents/{id}/logo` | The file set with `AGENT_<ID>_LOGO`. The agent's `logo` in `GET /api/config` says where its logo is; it's empty when none is set or the file is missing. |
 | `GET /api/agents/{id}/quota` | The agent's last reported quota and `quotaStale`. `?refresh=1` asks a running agent for a fresh quota first; it never starts a stopped one. |
 | `POST /api/agents/{id}/provider` | Switch the default provider for one new agent chat: `{"provider": "<id>"}`. `409` while a reply runs or when the agent has no provider switcher, `422` for an unknown choice, `502` when the helper fails |
 
@@ -78,19 +79,27 @@ an empty `providers` array and an `error` message.
 
 | Route | What it does |
 |---|---|
-| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running` and `waiting` |
+| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting` and `queued` (the messages waiting for its reply to end) |
 | `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary"}`. `201` |
 | `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state |
-| `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
+| `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, `unread`, or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
 | `DELETE /api/chats/{id}` | Delete it and its files. `409` while a reply runs. `204` |
-| `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. `201` |
+| `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. With `{"target": "agent:<id>"}` the copy is for that agent, in the same folder with the agent's own settings; its first prompt includes the text of the copied messages, up to 100,000 characters, newest first. `201` |
 | `GET /api/search?q=` | Chats whose title or messages match |
+
+In a chat, `waiting` means that an agent needs your approval, and `asks` that the last reply has a question with
+choices nobody answered yet. `unread` means that a reply came which the page hasn't shown yet.
+
+A reply with such a question has `asks` in its `meta`, also after it was answered.
 
 ### Replies
 
 | Route | What it does |
 |---|---|
-| `POST /api/chats/{id}/messages` | Send `{"text", "files": [<file ids>], "edit": <message id>}`. The response is the reply, as events. `edit` makes it a new version of that message (model chats only). |
+| `POST /api/chats/{id}/messages` | Send `{"text", "files": [<file ids>], "edit": <message id>}`. The response is the reply, as events. `edit` makes it a new version of that message (model chats only). `409` while a reply runs, unless `"queue": true`: the message then waits and is sent when that reply ends, and the response is `{"queued": [{"id", "text", "files", "held"}]}`. |
+| `DELETE /api/chats/{id}/queue/{item}` | Take a waiting message back. The response is the message, or `404` when it was already sent |
+| `POST /api/chats/{id}/queue/{item}/send` | Give a waiting message to the agent while it works, without stopping it. `204`; `404` when it was already sent; `409` when the agent can't take it now, and then it keeps waiting |
+| `POST /api/chats/{id}/queue/{item}/interrupt` | Stop the reply and send this waiting message right after it. The other waiting messages follow. `202`; `404` when it was already sent; `409` when no reply runs |
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
 | `GET /api/chats/{id}/suggestion` | The next message the agent suggests: `{"suggestion": "<text>"}`, or an empty text. It can come a moment after the reply, so this waits up to 15 seconds for it. It is also `suggestion` in the chat's `agent` state, until the next message is sent. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
@@ -170,7 +179,7 @@ data: {"type": "delta", "text": "Want me to draft the changelog?"}
 
 data: {"type": "message", "message": {"id": 2, "chat_id": "3ccac7dfaf5addab", "role": "assistant", "content": "Here is a short plan for the release:\n\n1. **Freeze** `main` on Thursday.\nWant me to draft the changelog?", "parts": [{"type": "thought", "text": "The user wants release steps.", "seconds": 0.1}, {"type": "text", "text": "Here is a short plan …"}], "meta": {"model": "openai/gpt-4.1", "finish": "stop", "usage": {"prompt_tokens": 12, "completion_tokens": 48}, "seconds": 0.41}, "created_at": 1792923020.55, "parent": 1, "siblings": [2]}}
 
-data: {"type": "end"}
+data: {"type": "end", "next": false}
 ```
 
 An agent's reply adds its plan, tool calls and a permission question (shortened):
@@ -194,23 +203,30 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `delta` | `text`: the next piece of the answer | As the answer streams |
 | `thought` | `text`: the next piece of reasoning | As the model or agent thinks |
 | `plan` | `part`: the whole plan, `{"type": "plan", "items": [{"text", "status"}]}` | When an agent's plan changes |
-| `tool` | `part`: the whole tool call, `{"id", "title", "kind", "status", "input", "locations", "output", "diffs", "seconds"}` | When an agent starts or updates a tool call |
+| `tool` | `part`: the whole tool call, `{"id", "title", "kind", "status", "input", "description", "locations", "output", "diffs", "seconds"}`; `description` is there when the agent says what a command is for | When an agent starts or updates a tool call |
 | `part` | `part`: a `file` the agent sent (`{"id", "name", "mime", "size"}`, or `path`/`url` for a link) or the `outputs` it changed (`{"paths"}`) | When an agent sends a file, and at the end |
-| `permission` | `part`: the question, its `options` and `expires_in` | When an agent asks before it acts |
+| `permission` | `part`: the question, its `options`, `expires_in`, and a `description` (empty when the agent gave none) | When an agent asks before it acts |
 | `permission_answered` | `part`: the same, with `state` (`answered`, `expired` or `cancelled`) and the `answer` | When it is answered or runs out |
 | `modes` | `modes`: `{"current", "available": [{"id", "name", "description"}]}` | At the start of an agent reply, and when the mode changes |
 | `config` | `config`: the agent's options with their current values; `modes` | At the start of an agent reply, and when an option changes |
 | `commands` | `commands`: the agent's slash commands, `[{"name", "description", "hint"}]` | When the agent lists them |
+| `title` | `title`: the chat's new title | When the agent names the chat |
 | `quota` | `quota`: the normalized account-quota snapshot, `{"pools": [...]}` | At the start of an agent reply, when it changes, and after a reply |
+| `steers` | | When the agent can get waiting messages while it works |
 | `notice` | `text`: something worth knowing, such as the agent having restarted | Any time |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |
 | `message` | `message`: the reply as saved, with its `parts` and `meta` | Last but one, always |
-| `end` | nothing | Last, always |
+| `queue` | `queued`: every message still waiting. `held` is true for those that a stop or an error kept from being sent | When that list changes, and at the end if any are left |
+| `end` | `next`: true when a waiting message was sent, so another reply is running already | Last, always |
+
+A message the agent got while it worked is a part of that reply: `user`, with `text` and `files`.
 
 A saved message has `id`, `chat_id`, `role` (`user` or `assistant`), `content` (the text), `parts`, `meta`,
 `created_at`, `parent` (the message it follows) and `siblings` (the ids of its other versions). A reply's `parts`
 are what the page draws: `text`, `thought` (with `seconds`), `plan`, `tool`, `permission`, `file` and `outputs`. Its
-`meta` can hold `model` or `agent` and `agent_model`, `usage`, `finish` or `stop_reason`, `seconds`, and `error`.
+`meta` can hold `model` or `agent` and `agent_model`, `usage`, `finish` or `stop_reason`, `seconds`, and `error`. `carried` marks a message copied from a chat with another agent.
+
+When a restart ended a reply, its `meta` also has `restarted`.
 
 ### Account quota
 

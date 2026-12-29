@@ -61,10 +61,10 @@ unless you pick a font other than Geist.
 
 | Feature | What it does |
 |---|---|
-| **Chat** | Stream replies with reasoning; edit a sent message or regenerate, and flip between versions (‹ 2 / 3 ›); branch into a new chat from any reply; pin, archive, clone, export (Markdown or JSON); search everything with ⌘K. |
+| **Chat** | Stream replies with reasoning; edit a sent message or regenerate, and flip between versions (‹ 2 / 3 ›); branch into a new chat from any reply; pin, archive, clone, continue with another agent, export (Markdown or JSON); search everything with ⌘K. |
 | **Temporary chat** | A chat that is never written to disk, never listed, and gone when you leave it. |
 | **Files in** | Attach images, PDFs, text and code with +, by dropping them on the message box, by pasting, from your phone's camera, or from the server's files. Models get them as message parts; agents as ACP `image`, `resource` and `resource_link` blocks. |
-| **Files and pictures out** | Images and files an agent sends appear in the chat. An image or file it writes in its folder and names in its reply (`![chart](chart.png)`) shows inline, and every file it changed is listed with a preview, View and Download. A model can hand you a file with a ```` ```file name="report.csv" ```` block; HTML and SVG code blocks have a Preview. |
+| **Files and pictures out** | Images and files an agent sends appear in the chat. An image or file it writes in its folder and names in its reply (`![chart](chart.png)`) shows inline, and every file it changed is listed with a preview, View and Download. A model can hand you a file with a ```` ```file name="report.csv" ```` block, to open on the page or download; HTML and SVG code blocks have a Preview. |
 | **Pickers** | A model or agent can ask you to choose with a ```` ```choices ```` block: single, multiple, confirm, text, scale, number, date, searchable list, ranking, or several questions with a review step. Your answer goes back as your next message. |
 | **Agents** | The agent bar reads *agent › model › folder*, then the agent's mode. The model menu lists the agent's own models, effort and toggles (ACP `configOptions`); switch mid-chat, and the choice survives a restart. Type `/` for the agent's slash commands. When an agent reports an account quota, such as Codex does for ChatGPT, the agent bar shows what is left of each window and Context lists the reset times. While the page is open and the agent is running, it refreshes about once a minute, even between replies. Once the agent stops, restarts or changes provider, the last report stays visible, marked as last known. |
 | **Projects** | A folder, a default agent or model, and standing instructions. Chats are grouped under it in the sidebar. |
@@ -349,6 +349,8 @@ FILES_ROOTS=~/code,~/notes         # what Files shows and where agents may work
   remembers your defaults (Settings › Chat has "Reset to defaults"). `AGENT_<ID>_MODELS` limits an agent's model
   menu to the models you list, in that order. `AGENT_<ID>_MODE` sets the mode new chats start in, by id or name;
   a mode the agent doesn't list is ignored.
+- `AGENT_<ID>_LOGO` gives an agent its own logo, from a file or an `https://` address. Use it for an agent the page has
+  no logo for, or to tell two copies of the same agent apart.
 - A model counts as local, and shows under the picker's **Local models** tab, only when its provider's address is on
   this machine or your network and Ollama, LM Studio, vLLM or llama.cpp's server answers there. Other engines on
   your machine (LocalAI, TGI, Jan, KoboldCpp, …) aren't recognised: add `PROVIDER_<ID>_LOCAL=true`, as in
