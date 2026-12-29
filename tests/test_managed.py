@@ -57,7 +57,8 @@ async def test_bad_and_old_embed_links_are_refused(settings_for, client_for):
     assert (await client.get(f"/embed?token={embed_link_token('x' * 40)}")).status == 401  # another secret
     assert (await client.get(f"/embed?token={embed_link_token(SECRET, now=1)}")).status == 401  # expired
     token = embed_link_token(SECRET)
-    assert (await client.get(f"/embed?token={token[:-2]}00")).status == 401
+    tampered = token[:-1] + ("1" if token.endswith("0") else "0")  # always differs from the real signature
+    assert (await client.get(f"/embed?token={tampered}")).status == 401
     assert (await client.get("/embed?token=nonsense")).status == 401
     assert (await client.get("/api/chats")).status == 401
     off = await client_for(settings_for(password="secret"))

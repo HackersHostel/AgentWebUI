@@ -137,7 +137,7 @@ export function confirm(options) {
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return html`<div class="toasts" role="status" aria-live="polite">
-    ${toasts.map((t) => html`<div class="toast" key=${t.id}><${Icon} name="info" /><span>${t.text}</span>
+    ${toasts.map((t) => html`<div class="toast" key=${t.id}>${t.flag ? html`<span class=${cx('flag', t.flag)} aria-hidden="true">${t.flag === 'wait' ? '!' : '?'}</span>` : html`<${Icon} name="info" />`}<span>${t.text}</span>
       ${t.action && html`<button class="btn btn-sm" onClick=${t.onAction}>${t.action}</button>`}</div>`)}
   </div>`;
 }
