@@ -26,6 +26,8 @@
   --warn: #f5b94a; --warn-soft: rgba(245,185,74,.12);
   --bad: #ff7a7f; --bad-fill: #c4323a; --bad-press: #a8282f; --bad-soft: rgba(255,99,105,.12);
   --info: #8cc8ff; --info-soft: rgba(140,200,255,.1);
+  /* A chat that waits for you. The same on every theme, and on the tab's icon. */
+  --flag-wait: #f5b94a; --flag-wait-tx: #241700; --flag-ask: #1f6feb; --flag-ask-tx: #fff;
   --agent-own: #6e56cf; --agent-self: #0e8f7e; --agent-unknown: #b4541a;
   --mark: rgba(245,185,74,.28);
   --code: #0b0b0d; --syn-k: #c8b6ff; --syn-s: #9ee6b8; --syn-f: #8cc8ff; --syn-t: #ffb38a;

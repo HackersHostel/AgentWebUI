@@ -40,6 +40,30 @@ async def new_chat(page, agent: str) -> str:
     return chat["id"]
 
 
+PICK = 'Which one?\n```choices\n{"question": "Which one?", "options": ["A", "B"]}\n```'
+
+
+async def test_a_question_is_flagged_until_you_answer_or_clear_it(page):
+    chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, chat)
+    await page.wait_for_selector(".composer:not(.big)")
+    await say(page, PICK)
+    await page.wait_for_selector(".flag.question")
+    await show(page, other)
+    await page.wait_for_selector(".ask", state="detached")
+    assert await page.locator(".flag.question").count() == 1  # looking at it is not an answer
+    await show(page, chat)
+    await page.click(".ask >> text=A")
+    await page.wait_for_selector(".flag.question", state="detached")
+    await page.wait_for_selector(".msg-ai >> text=You said: A")
+    await say(page, PICK)
+    await page.wait_for_selector(".flag.question")
+    await page.hover(".row-wrap:has(.flag)")
+    await page.click(".row-wrap:has(.flag) [aria-label^='Actions for']")
+    await page.click("text=Clear question")
+    await page.wait_for_selector(".flag.question", state="detached")
+
+
 async def show(page, chat: str) -> None:
     await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
 

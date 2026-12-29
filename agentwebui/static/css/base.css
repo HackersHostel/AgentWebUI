@@ -123,6 +123,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .hr { height: 1px; background: var(--line); }
 .card { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raised); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tx-3); animation: pulse 1.2s infinite; flex: none; }
+.flag { width: 15px; height: 15px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 11px; font-weight: 700; line-height: 1; }
+.flag.wait { background: var(--flag-wait); color: var(--flag-wait-tx); }
+.flag.question { background: var(--flag-ask); color: var(--flag-ask-tx); }
 @keyframes pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ac-soft); border-top-color: var(--ac-tx); flex: none; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

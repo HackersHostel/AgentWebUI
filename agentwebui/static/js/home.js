@@ -79,7 +79,7 @@ export function Home() {
             <span class="tile-kind"><${Logo} name=${targetLogo(`${chat.kind}:${chat.target}`, config)} size=${14} icon=${chat.kind === 'agent' ? 'agent' : 'chat'} />
               ${chat.kind === 'agent' ? `${describeTarget(`agent:${chat.target}`, config)?.name || 'Agent'} · ${basename(chat.cwd)}` : describeTarget(`model:${chat.target}`, config)?.name || 'Chat'}</span>
             <span class="tile-title">${chat.title || 'New chat'}</span>
-            <span class="tile-sub">${chat.waiting ? 'Waiting for you' : chat.running ? 'Replying now' : ago(chat.updated_at)}</span>
+            <span class="tile-sub">${chat.waiting ? 'Waiting for you' : chat.running ? 'Replying now' : chat.asks ? 'Asked you a question' : ago(chat.updated_at)}</span>
           </a>`)}</div>
         </div>`}
       </div>
