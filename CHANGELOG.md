@@ -63,11 +63,14 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- The model picker's buttons stay in view when an agent lists many models. Before, they were cut off.
 - The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
   tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
+- When a login in front of the server ends, such as a proxy with single sign-on, the page renews it and keeps your
+  place. Before, it asked for the PASSWORD from `.env`, which couldn't help.
 - A question with choices notifies you as waiting for you, also through `NOTIFY_WEBHOOK`. Before, it was announced as a
   finished reply. The messages at the bottom of the page have the sidebar's **!** and **?**.
 - Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
@@ -76,6 +79,8 @@ change settings or behavior, and its entry says how.
   they said that it finished.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
+- A long chat opens much faster: its newest messages show at once, and the older ones are added above them right
+  after. A new reply no longer draws the messages before it again.
 - An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
   current.
 - A permission request shows what the agent says the command is for, when it sends that (Claude Code and Hermes do).
@@ -86,6 +91,8 @@ change settings or behavior, and its entry says how.
   every chat from showing until a reload.
 - A restart keeps the text of a running reply, and the chat says that it was interrupted. Before, the reply was
   gone without a trace when the server was killed before it had stopped, as Docker does after 10 seconds.
+- A new agent chat starts with the model and options its bar shows. Before, it started with the agent's defaults when
+  the choice shown came from an earlier chat instead of this browser's own last pick.
 
 ## [0.3.0] - 2026-10-25
 
