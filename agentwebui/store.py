@@ -85,11 +85,12 @@ COLUMNS = {
               ("archived", "INTEGER NOT NULL DEFAULT 0"), ("project_id", "TEXT NOT NULL DEFAULT ''"),
               ("leaf", "INTEGER NOT NULL DEFAULT 0"),
               ("asks", "INTEGER NOT NULL DEFAULT 0"),
-              ("unread", "INTEGER NOT NULL DEFAULT 0")],
+              ("unread", "INTEGER NOT NULL DEFAULT 0"),
+              ("queue", "TEXT NOT NULL DEFAULT '[]'")],
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
 }
 CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
-               "unread")
+               "unread", "queue")
 
 
 class Store:
@@ -206,6 +207,11 @@ class Store:
     def interrupted(self) -> list[tuple[str, int]]:
         """The chats whose reply never ended, each with the message it was for. Only right before any reply starts."""
         return [(row["id"], row["replying"]) for row in self.db.execute("SELECT id, replying FROM chats WHERE replying")]
+
+    def queues(self) -> dict[str, list[dict[str, Any]]]:
+        """The messages that were still waiting to be sent, by chat."""
+        rows = self.db.execute("SELECT id, queue FROM chats WHERE queue != '[]'")
+        return {row["id"]: json.loads(row["queue"]) for row in rows}
 
     # --- messages ---
     def _all(self, chat_id: str) -> list[dict[str, Any]]:
@@ -383,6 +389,7 @@ class Store:
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
     chat.pop("replying", None)  # only for a restart: the server knows what is running
+    chat.pop("queue", None)
     if "config" in chat:
         chat["config"] = json.loads(chat["config"] or "{}")
     for key in ("pinned", "archived", "asks", "unread"):

@@ -221,7 +221,7 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `tasks` | `tasks`: the chat's background tasks, as in a chat's own `tasks`: `id`, `name`, `state` (`running`, `completed`, `failed`, `stopped`, or `lost` after a restart), `started_at`, `ended_at` | When one starts, or ends while a reply runs |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |
 | `message` | `message`: the reply as saved, with its `parts` and `meta` | Last but one, always |
-| `queue` | `queued`: every message still waiting. `held` is true for those that a stop or an error kept from being sent | When that list changes, and at the end if any are left |
+| `queue` | `queued`: every message still waiting. `held` is true for those that a stop, an error or a restart kept from being sent | When that list changes, and at the end if any are left |
 | `end` | `next`: true when a waiting message was sent, so another reply is running already | Last, always |
 
 A message the agent got while it worked is a part of that reply: `user`, with `text` and `files`.

@@ -35,4 +35,35 @@ async def test_a_reply_lost_in_a_crash_is_marked_once(settings_for, client_for):
         client = await client_for(settings)
         messages = (await (await client.get(f"/api/chats/{chat['id']}")).json())["messages"]
         assert [m["role"] for m in messages] == ["user", "assistant"] and messages[1]["meta"]["restarted"] is True
+        assert (await (await client.get(f"/api/chats/{chat['id']}")).json())["unread"]
         await client.close()
+
+
+async def test_waiting_messages_are_held_after_a_restart(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "slow")
+    settings = settings_for()
+    client = await client_for(settings)
+    chat = await (await client.post("/api/chats", json={"target": "agent:fake"})).json()
+    response = await client.post(f"/api/chats/{chat['id']}/messages", json={"text": "go"})
+    await client.post(f"/api/chats/{chat['id']}/messages", json={"text": "later", "queue": True})
+    await client.close()
+    response.close()
+    again = await client_for(settings)
+    body = await (await again.get(f"/api/chats/{chat['id']}")).json()
+    assert [(i["text"], i["held"]) for i in body["queued"]] == [("later", True)] and body["unread"]
+    assert (await again.delete(f"/api/chats/{chat['id']}/queue/{body['queued'][0]['id']}")).status == 200
+    await again.close()
+    third = await client_for(settings)
+    assert (await (await third.get(f"/api/chats/{chat['id']}")).json())["queued"] == []
+
+
+async def test_a_chat_whose_task_was_lost_is_unread(settings_for, client_for):
+    settings = settings_for()
+    store = Store(settings.data_dir / "chats.db")
+    chat = store.create_chat("agent", "fake")
+    store.save_task(chat["id"], {"id": "1", "name": "Run the tests", "state": "running", "tool": "", "path": "",
+                                 "output": "", "started_at": 1.0, "ended_at": 0.0})
+    store.close()
+    client = await client_for(settings)
+    body = await (await client.get(f"/api/chats/{chat['id']}")).json()
+    assert body["unread"] and [t["state"] for t in body["tasks"]] == ["lost"]

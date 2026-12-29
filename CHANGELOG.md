@@ -108,6 +108,8 @@ change settings or behavior, and its entry says how.
   every chat from showing until a reload.
 - A restart keeps the text of a running reply, and the chat says that it was interrupted. Before, the reply was
   gone without a trace when the server was killed before it had stopped, as Docker does after 10 seconds.
+- Messages waiting for a reply to end survive a restart. They are held then, until you send them or take them back.
+  A chat whose reply or background task a restart cut off is marked as unread.
 - A new agent chat starts with the model and options its bar shows. Before, it started with the agent's defaults when
   the choice shown came from an earlier chat instead of this browser's own last pick.
 
