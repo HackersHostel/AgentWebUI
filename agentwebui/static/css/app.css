@@ -68,6 +68,17 @@
 .tile-sub { font-size: 12.5px; color: var(--tx-3); }
 .no-models { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 32px 24px; border: 1px dashed var(--line-2); border-radius: 20px; }
 
+/* background tasks */
+.tasks { margin: 0 0 8px; padding: 4px 8px 4px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-raised); font-size: 13px; max-height: 168px; overflow-y: auto; }
+.task { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 34px; }
+.task-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-state { font-weight: 500; color: var(--tx-2); }
+.task-state.completed { color: var(--ok); }
+.task-state.failed, .task-state.lost { color: var(--bad); }
+.task-note { flex-basis: 100%; padding-bottom: 8px; color: var(--tx-3); font-size: 12.5px; }
+.task-output { flex: 1; min-height: 120px; overflow: auto; padding: 16px 20px; }
+.task-output pre { margin: 0; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-output p { margin: 0; color: var(--tx-3); font-size: 13.5px; }
 /* composer */
 .composer { border: 1px solid var(--line-2); border-radius: 18px; background: var(--bg-raised); box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.18); position: relative; }
 .app.light .composer, .app.paper .composer { box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.06); }
@@ -202,6 +213,7 @@ a.crumb-root:hover { background: var(--bg-hover); color: var(--tx); }
 .picker-foot a { margin-left: auto; color: var(--tx-2); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .picker-foot a:hover { color: var(--tx); }
 .picker-detail { flex: 0 0 280px; display: flex; flex-direction: column; gap: 18px; padding: 20px; background: var(--bg-raised); }
+.picker-about { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
 
 /* command palette */
 .pal-search { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--line); }
@@ -220,6 +232,9 @@ a.crumb-root:hover { background: var(--bg-hover); color: var(--tx); }
 .state-center .big { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .state-center .sub { font-size: 13.5px; color: var(--tx-3); max-width: 340px; }
 .banner { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; padding: 6px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
+/* Over everything: until you sign in again, nothing on the page works. */
+.banner.login-ended { position: fixed; inset: 0 0 auto; z-index: 200; background: var(--bg-elev); }
+.banner.login-ended .i { color: var(--warn); }
 .banner.warn { background: var(--warn-soft); }
 .banner.warn .i { color: var(--warn); }
 
@@ -335,6 +350,9 @@ a.crumb-root:hover { background: var(--bg-hover); color: var(--tx); }
 .edit-box { width: min(100%, 620px); border: 1px solid var(--ac); border-radius: 16px; background: var(--bg-raised); box-shadow: 0 0 0 3px var(--ac-soft); }
 .edit-box textarea { display: block; width: 100%; resize: vertical; border: 0; outline: none; background: transparent; color: var(--tx); font: inherit; font-size: 15px; line-height: 1.5; padding: 12px 14px 4px; }
 .edit-foot { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px 14px; flex-wrap: wrap; }
+.earlier { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 28px; font-size: 12.5px; color: var(--tx-3); }
+.earlier .btn, .insp-part .btn { height: 26px; padding: 0 10px; font-size: 12px; flex: none; }
+.insp-part { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--tx-3); }
 .note-line { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--tx-3); }
 .note-line > span { flex: 1; height: 1px; background: var(--line); }
 .filecard { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raised); max-width: 520px; }

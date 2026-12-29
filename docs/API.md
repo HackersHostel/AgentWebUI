@@ -58,6 +58,7 @@ curl -b jar http://127.0.0.1:3000/api/chats
 | Route | What it does |
 |---|---|
 | `GET /api/config` | Models, providers, agents (with their cached options), shared folders, brand and limits. `?refresh=1` asks the providers for their models again. |
+| `GET /api/folder` | The folder `FOLDER_COMMAND` prints now: `{"folder": "/home/me/code/app"}`, or `""` when it fails or names a folder this server doesn't share |
 | `GET /api/agents/{id}/options` | The agent's options (models, effort, toggles): cached, or by starting the agent once. `?refresh=1` asks again. |
 | `GET /api/agents/{id}/logo` | The file set with `AGENT_<ID>_LOGO`. The agent's `logo` in `GET /api/config` says where its logo is; it's empty when none is set or the file is missing. |
 | `GET /api/agents/{id}/quota` | The agent's last reported quota and `quotaStale`. `?refresh=1` asks a running agent for a fresh quota first; it never starts a stopped one. |
@@ -81,7 +82,8 @@ an empty `providers` array and an `error` message.
 |---|---|
 | `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting` and `queued` (the messages waiting for its reply to end) |
 | `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary"}`. `201` |
-| `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state |
+| `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state. With `?limit=<n>`, only the newest messages; `earlier` says how many came before them. With `&from=<message id>`, at least from that message on |
+| `GET /api/chats/{id}/messages?before=<message id>&limit=<n>` | The messages before that one: `{"messages", "earlier"}`. All of them without `limit` |
 | `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, `unread`, or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
 | `DELETE /api/chats/{id}` | Delete it and its files. `409` while a reply runs. `204` |
 | `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. With `{"target": "agent:<id>"}` the copy is for that agent, in the same folder with the agent's own settings; its first prompt includes the text of the copied messages, up to 100,000 characters, newest first. `201` |
@@ -103,6 +105,7 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
 | `GET /api/chats/{id}/suggestion` | The next message the agent suggests: `{"suggestion": "<text>"}`, or an empty text, as always without `AGENT_<ID>_SUGGESTIONS=true`. It can come a moment after the reply, so this waits up to 15 seconds for it. It is also `suggestion` in the chat's `agent` state, until the next message is sent. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
+| `GET /api/chats/{id}/tasks/{task}/output` | `{"output", "state"}`: the last 64 KB that a background task printed. `output` is `null` when there is none, or the page can't reach it. A file is read only from the chat's folder, the folders the page may open (`FILES_ROOTS`) and the system's temp folder. |
 | `POST /api/chats/{id}/cancel` | Stop the reply. `202`, or `204` when none is running |
 | `POST /api/chats/{id}/version` | Show the thread through another version: `{"message": <message id>}` |
 | `POST /api/chats/{id}/permissions/{question}` | Answer an agent's permission question: `{"option": "<option id>"}`. `204`, or `404` when it is no longer open |
@@ -214,6 +217,7 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `quota` | `quota`: the normalized account-quota snapshot, `{"pools": [...]}` | At the start of an agent reply, when it changes, and after a reply |
 | `steers` | | When the agent can get waiting messages while it works |
 | `notice` | `text`: something worth knowing, such as the agent having restarted | Any time |
+| `tasks` | `tasks`: the chat's background tasks, as in a chat's own `tasks`: `id`, `name`, `state` (`running`, `completed`, `failed`, `stopped`, or `lost` after a restart), `started_at`, `ended_at` | When one starts, or ends while a reply runs |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |
 | `message` | `message`: the reply as saved, with its `parts` and `meta` | Last but one, always |
 | `queue` | `queued`: every message still waiting. `held` is true for those that a stop or an error kept from being sent | When that list changes, and at the end if any are left |

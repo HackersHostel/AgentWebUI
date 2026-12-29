@@ -8,6 +8,18 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+// This server answers /api/session for everyone. When that is refused, or sent to another page, a login in front of the
+// server (a reverse proxy with single sign-on, for example) has ended, and only loading the page again can renew it.
+let checking = null;
+const LOGIN_ENDED = 'Your login has ended. Sign in again.';
+function outsideLoginEnded() {
+  if (store.get().loginEnded) return Promise.resolve(true);
+  checking ??= fetch('api/session', { redirect: 'manual' })
+    .then((r) => r.type === 'opaqueredirect' || r.status === 401, () => false)
+    .then((ended) => { checking = null; if (ended) store.set({ loginEnded: true }); return ended; });
+  return checking;
+}
+
 export async function api(path, { method = 'GET', body, raw = false } = {}) {
   const init = { method, headers: {} };
   if (body !== undefined) {
@@ -16,14 +28,17 @@ export async function api(path, { method = 'GET', body, raw = false } = {}) {
   }
   let response;
   try {
-    response = await fetch(path, init);
+    response = await fetch(path.replace(/^\//, ''), init);  // relative to the page, which a proxy may serve under a path
   } catch {
+    if (await outsideLoginEnded()) throw new ApiError(401, LOGIN_ENDED);
     throw new ApiError(0, 'Couldn’t reach the server. Check that it is running.');
   }
   if (response.status === 401) {
+    if (await outsideLoginEnded()) throw new ApiError(401, LOGIN_ENDED);
     store.set({ signedIn: false });
     throw new ApiError(401, 'Sign in first.');
   }
+  if (store.get().loginEnded) store.set({ loginEnded: false }); // signed in again, in another tab
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new ApiError(response.status, data.error || `The server answered ${response.status}.`);
@@ -66,7 +81,7 @@ function createStore(initial) {
 }
 
 export const store = createStore({
-  signedIn: null, passwordRequired: false,
+  signedIn: null, passwordRequired: false, loginEnded: false,
   config: null, chats: [], projects: [], route: { name: 'home' },
   chat: null, live: {}, sidebar: 'open', drawer: false,
   inspector: null, overlay: null, toasts: [], offline: false, voice: null,
@@ -213,8 +228,8 @@ export function saveFile(name, content, type = 'text/plain') {
 }
 
 export const isImage = (mime) => /^image\/(png|jpe?g|gif|webp|svg\+xml|avif|bmp)$/.test(mime || '');
-export const fileUrl = (id, download) => `/api/files/${id}${download ? '?download=1' : ''}`;
-export const rawUrl = (path, download) => `/api/fs/raw?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`;
+export const fileUrl = (id, download) => `api/files/${id}${download ? '?download=1' : ''}`;
+export const rawUrl = (path, download) => `api/fs/raw?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`;
 
 export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast('Copied.'); }

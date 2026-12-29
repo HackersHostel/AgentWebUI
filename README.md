@@ -130,6 +130,8 @@ agent. An agent runs as you, with its own sign-in, so it must be signed in for t
 the Files page shows `WORKSPACE_DIR` (or your home folder) and each agent's `AGENT_<ID>_CWD`, and agent chats may only
 work inside those. Set `WORKSPACE_DIR=~/code` or `FILES_ROOTS=~/code` to keep the Files page and new agent chats to
 that folder. It doesn't fence the agent in: an agent you allow to run commands can reach whatever your user can.
+With `FOLDER_COMMAND` a new chat starts in the folder that command prints, such as the project open in your editor. A
+folder you choose above the message box wins.
 
 **Check that it started.** It logs what it found, then the address:
 
@@ -239,6 +241,10 @@ docker exec -it agentwebui claude       # sign Claude Code in once
 The image sets `HOST`, `PORT`, `DATA_DIR`, `WORKSPACE_DIR` and `FILES_ROOTS` for the container, and those win over the
 same lines in the mounted `.env`. Set `TRUST_PROXY=true` only when a proxy sits in front, as the compose file does.
 
+A proxy can also serve the page under a path, such as `https://example.com/agents/`. It has to remove the path before
+it passes a request on, as nginx does with `location /agents/ { proxy_pass http://127.0.0.1:3000/; }`, and the address
+needs the slash at the end.
+
 ### Keep it safe
 
 Whoever has the password can make an agent run commands on the server, as the app's user.
@@ -344,6 +350,10 @@ FILES_ROOTS=~/code,~/notes         # what Files shows and where agents may work
   `EMBED_SECRET`, and have the site open the frame at a one-time `/embed?token=…` link it signs
   ([docs/API.md](docs/API.md#signing-embed-links) shows how). `LOCK_MODEL` and `LOCK_FOLDER` hide the model and
   folder choices when the site decides them.
+- `PROXY_AUTH=chat.example.com` lets the server listen on any address without `PASSWORD`, for a proxy in front that
+  signs people in itself. List the host names people open (comma-separated), and have the proxy pass `Host` on: the
+  server answers only those and localhost. Anyone who can reach the port without that proxy gets in, so make sure
+  nobody can.
 - `LOGIN_EMAIL` (with `PASSWORD`) makes sign-in ask for that email too, for a dashboard that hands out logins.
 - Models and agents come only from `.env`; the browser switches between them, hides models you don't use, and
   remembers your defaults (Settings › Chat has "Reset to defaults"). `AGENT_<ID>_MODELS` limits an agent's model
@@ -453,7 +463,8 @@ systemd the reason is in `journalctl -u agentwebui`.
 
 | It says | Do this |
 |---|---|
-| `HOST=0.0.0.0 is reachable from other machines: set PASSWORD in .env` | Set `PASSWORD`, or keep `HOST=127.0.0.1` |
+| `HOST=0.0.0.0 is reachable from other machines: set PASSWORD in .env` | Set `PASSWORD`, keep `HOST=127.0.0.1`, or name the proxy that signs people in with `PROXY_AUTH` |
+| `PROXY_AUTH takes the proxy's host names like chat.example.com, not 'true'` | Write the names alone, without `https://` or a port, separated by commas |
 | `LOGIN_EMAIL is asked for together with PASSWORD, so it needs PASSWORD too` | Set `PASSWORD`, or remove `LOGIN_EMAIL` |
 | `EMBED_SECRET signs browsers in, so it needs PASSWORD too` | Set `PASSWORD`, or remove `EMBED_SECRET` |
 | `EMBED_SECRET is too short: use at least 32 characters` | Make a long one, for example with `openssl rand -hex 32` |

@@ -10,8 +10,11 @@ change settings or behavior, and its entry says how.
 
 - **Continue with another agent** in a chat's menu: a copy of the chat with the agent you pick, which gets the text of
   the conversation with your first message there, as a record that asks for nothing and approves nothing.
+- A long chat opens with its newest 50 messages. Older ones load as you scroll up, or all at once with **Load all**.
+  **Settings › Chat** changes the number or turns the limit off.
 - `AGENT_<ID>_MODE`: new chats with that agent start in this mode (its id or name, e.g. "Accept all edits") instead of
   the agent's own default.
+- `FOLDER_COMMAND`: a new agent chat starts in the folder this command prints, such as the project open in your editor.
 - **Open** on a file a reply hands you: Markdown is shown rendered and any other text as it is, HTML included, with Copy
   and Download.
 - Account quota from ACP agents: when an agent advertises `quota` (Codex does for ChatGPT subscriptions), the
@@ -22,6 +25,8 @@ change settings or behavior, and its entry says how.
   including spend by other Codex sessions.
 - `AGENT_<ID>_LOGO`: an agent's own logo, from a file or an `https://` address. Pointing at an agent chat in the sidebar
   also shows the agent's name.
+- `PROXY_AUTH=chat.example.com`: behind a proxy that signs people in, the server listens on any `HOST` without a
+  `PASSWORD` of its own, and answers only that host name and localhost.
 - A provider menu in the agent bar for agents whose `AGENT_<ID>_PROVIDER` command lists choices, such as Codex
   with multiple model providers. Switching restarts the agent and opens a new chat; existing chats keep their
   original provider.
@@ -33,6 +38,10 @@ change settings or behavior, and its entry says how.
   to update), how `.env` is read, what stops it from starting, setting up each agent, what `DATA_DIR` holds, what a
   backup leaves out, and how to restore one. The HTTP API, its events and embed-link signing are in `docs/API.md`,
   and the README shows screenshots again.
+- Background tasks: a command that an agent leaves running shows above the message box with its running time and its
+  latest output, and then whether it finished, failed, was stopped or was cut off by a restart. This works with agents
+  that report such tasks, such as Claude Code and Codex. `AGENT_<ID>_OUTPUT` reads the output of an agent on another
+  computer.
 - `AGENT_<ID>_SUGGESTIONS=true` shows the next message an agent suggests in the empty message box after its reply (Claude
   Code can do this). Tab, → or **Use suggestion** puts it in the box; nothing is sent until you send it. Off by default,
   because the agent makes an extra model request after most replies.
@@ -40,6 +49,8 @@ change settings or behavior, and its entry says how.
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
 - The tab's icon shows the same **!** or **?** as the sidebar while any chat waits for you, so you see it from another tab.
 - Signed attestations for the published Docker images: `gh attestation verify` shows that this repository built them.
+- A proxy can serve AgentWebUI under a path, such as `https://example.com/agents/`: the page asks for everything
+  relative to its own address.
 
 ### Changed
 
@@ -63,11 +74,17 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- The model picker's buttons stay in view when an agent lists many models. Before, they were cut off.
 - The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
   tab is closed. Before, they were lost.
+- What an agent says after a command it left running has ended shows as a reply, and it can ask for approval then.
+  Before, the text was dropped and the approval refused.
+- An agent isn't stopped as idle while a command it left running hasn't ended. Before, that killed the command.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
+- When a login in front of the server ends, such as a proxy with single sign-on, the page renews it and keeps your
+  place. Before, it asked for the PASSWORD from `.env`, which couldn't help.
 - A question with choices notifies you as waiting for you, also through `NOTIFY_WEBHOOK`. Before, it was announced as a
   finished reply. The messages at the bottom of the page have the sidebar's **!** and **?**.
 - Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
@@ -76,6 +93,8 @@ change settings or behavior, and its entry says how.
   they said that it finished.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
+- A long chat opens much faster: its newest messages show at once, and the older ones are added above them right
+  after. A new reply no longer draws the messages before it again.
 - An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
   current.
 - A permission request shows what the agent says the command is for, when it sends that (Claude Code and Hermes do).
@@ -86,6 +105,8 @@ change settings or behavior, and its entry says how.
   every chat from showing until a reload.
 - A restart keeps the text of a running reply, and the chat says that it was interrupted. Before, the reply was
   gone without a trace when the server was killed before it had stopped, as Docker does after 10 seconds.
+- A new agent chat starts with the model and options its bar shows. Before, it started with the agent's defaults when
+  the choice shown came from an earlier chat instead of this browser's own last pick.
 
 ## [0.3.0] - 2026-10-25
 

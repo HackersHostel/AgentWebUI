@@ -3,15 +3,70 @@ import { html, useEffect, useRef, useState, useLayoutEffect, store, useStore, cx
 import { Icon } from './icons.js';
 import { Menu, MenuItem, MenuSep, confirm, useToggle } from './ui.js';
 import { UserMessage, Reply, NoteLine, localUrl } from './messages.js';
+import { TaskStrip } from './tasks.js';
 import { Composer } from './composer.js';
 import { QuotaDetails } from './quota.js';
 import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, newChat, openPicker, pinChat, archiveChat, cloneChat, continueWith,
-  exportChat, updateChat } from './actions.js';
+  exportChat, updateChat, loadEarlier } from './actions.js';
 import { SystemState } from './states.js';
 import { speak } from './voice.js';
 
+// A message is drawn again only when something it shows has changed, not at every word of a new reply.
+function useKept(chatId) {
+  const kept = useRef({});
+  if (kept.current.id !== chatId) kept.current = { id: chatId, rows: new Map() };
+  return (message, uses, draw) => {
+    const old = kept.current.rows.get(message.id);
+    if (old && old.uses.every((x, i) => x === uses[i])) return old.row;
+    const row = draw();
+    kept.current.rows.set(message.id, { uses, row });
+    return row;
+  };
+}
+
+// A long chat shows its newest messages at once. The older ones are added above them right after, a few at a time,
+// without moving what you're reading. Returns the index of the first message to draw.
+const AT_ONCE = 10;
+function useNewestFirst(chat, scroller, stick) {
+  const top = useRef({});
+  const before = useRef(null);
+  const [, redraw] = useState(0);
+  const messages = (!chat?.loading && chat?.messages) || [];
+  const ready = messages.length > 0;
+  if (top.current.chat !== chat?.id || !ready) top.current = { chat: chat?.id };
+  if (ready && top.current.message === undefined) top.current.message = messages[Math.max(0, messages.length - AT_ONCE)].id;
+  // The message may be gone, for example when another version is shown.
+  const from = Math.max(0, messages.findIndex((m) => m.id === top.current.message));
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && before.current && !stick.current) el.scrollTop = before.current.top + el.scrollHeight - before.current.height;
+    before.current = null;
+  });
+  useEffect(() => {
+    if (from <= 0) return undefined;
+    const timer = setTimeout(() => {
+      const el = scroller.current;
+      if (el) before.current = { top: el.scrollTop, height: el.scrollHeight };
+      top.current.message = messages[Math.max(0, from - AT_ONCE)].id;
+      redraw((n) => n + 1);
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [chat?.id, from]);
+  return from;
+}
+
+// Above the messages, while older ones aren't loaded. They load by themselves as you scroll up.
+function Earlier({ chat }) {
+  const n = chat.earlier;
+  return html`<div class="earlier" role="status">
+    <span>${chat.earlierFailed ? 'Couldn’t load older messages.' : chat.readingEarlier || !n ? 'Loading older messages…' : `${n.toLocaleString()} older ${n === 1 ? 'message' : 'messages'}`}</span>
+    ${n > 0 && html`<button class="btn" disabled=${chat.readingEarlier} title="Loads the whole chat, so your browser’s search finds everything in it" onClick=${() => loadEarlier(chat.id, true)}>Load all</button>`}
+  </div>`;
+}
+
 export function ChatScreen() {
-  const { chat, live, inspector } = useStore((s) => ({ chat: s.chat, live: s.chat ? s.live[s.chat.id] : null, inspector: s.inspector }));
+  const { chat, live, inspector, config } = useStore((s) => ({ chat: s.chat, live: s.chat ? s.live[s.chat.id] : null, inspector: s.inspector, config: s.config }));
+  const keep = useKept(chat?.id);
   const scroller = useRef(null);
   const stick = useRef(true);
   const [announce, setAnnounce] = useState('');
@@ -21,6 +76,15 @@ export function ChatScreen() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   });
   useEffect(() => { stick.current = true; }, [chat?.id]);
+  const from = useNewestFirst(chat, scroller, stick);
+  // Older messages are read before you reach the top. After an error, only the button tries again.
+  const readAhead = () => {
+    const el = scroller.current;
+    if (el && from <= 0 && chat?.earlier && !chat.readingEarlier && !chat.earlierFailed && el.scrollTop < Math.max(800, el.clientHeight * 1.5)) loadEarlier(chat.id);
+  };
+  useEffect(readAhead, [chat?.id, chat?.earlier, chat?.readingEarlier, from]);
+  const cut = useRef(null); // the chat that opened without its older messages
+  if (chat?.earlier) cut.current = chat.id;
   useEffect(() => {
     if (wasRunning.current && !live?.running) {
       setAnnounce(live?.error || live?.lastReply?.meta?.error ? 'The reply failed.' : 'Reply finished.');
@@ -33,12 +97,21 @@ export function ChatScreen() {
   if (!chat) return null;
   if (chat.missing) return html`<${SystemState} kind="missing" />`;
   if (chat.error) return html`<${SystemState} kind="error" detail=${chat.error} />`;
-  const onScroll = (e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
+  const onScroll = (e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; readAhead(); };
   // While loading, only the chat's id is known. Replies and the panel need its kind and target too.
   const messages = (!chat.loading && chat.messages) || [];
   const showLive = !chat.loading && live && (live.running || live.error) && live.parts;
   const lastCarried = messages.reduce((n, m, i) => (m.meta?.carried ? i : n), -1);
   const lastReal = messages.reduce((n, m, i) => (m.role === 'note' ? n : i), -1);
+  const running = !!live?.running;
+  const rows = messages.slice(from).flatMap((m, n) => {
+    const i = from + n, last = !showLive && i === lastReal;
+    const row = keep(m, [m, chat.target, chat.cwd, config, running, last], () => (m.role === 'note' ? html`<${NoteLine} key=${m.id} text=${m.content} />`
+      : m.role === 'user'
+      ? html`<${UserMessage} key=${m.id} chat=${chat} message=${m} running=${running} />`
+      : html`<${Reply} key=${m.id} chat=${chat} message=${m} last=${last} />`));
+    return i === lastCarried ? [row, html`<${NoteLine} key="carried" text=${`From an earlier chat. ${describeTarget(chatTarget(chat))?.name} gets it with your first message.`} />`] : [row];
+  });
   return html`<div class="chat-screen">
     <${ChatHeader} chat=${chat} live=${live} />
     ${chat.temporary && html`<div class="banner temp"><${Icon} name="temporary" /><span>Temporary chat. It isn’t saved and disappears when you leave it.</span></div>`}
@@ -47,16 +120,14 @@ export function ChatScreen() {
         <div class="messages" ref=${scroller} onScroll=${onScroll} aria-busy=${!!live?.running}>
           <div class="column">
             ${chat.loading && html`<div class="skeleton"><span></span><span></span><span style="width: 40%"></span></div>`}
-            ${messages.map((m, i) => (m.role === 'note' ? html`<${NoteLine} key=${m.id} text=${m.content} />`
-              : m.role === 'user'
-              ? html`<${UserMessage} key=${m.id} chat=${chat} message=${m} running=${!!live?.running} />`
-              : html`<${Reply} key=${m.id} chat=${chat} message=${m} last=${!showLive && i === lastReal} />`)).flatMap((row, i) => (i === lastCarried
-              ? [row, html`<${NoteLine} key="carried" text=${`From an earlier chat. ${describeTarget(chatTarget(chat))?.name} gets it with your first message.`} />`] : [row]))}
+            ${(chat.earlier > 0 || (from > 0 && cut.current === chat.id)) && html`<${Earlier} chat=${chat} />`}
+            ${rows}
             ${showLive && html`<${Reply} key="live" chat=${chat} live=${live} last=${true} />`}
           </div>
         </div>
         <div class="composer-wrap">
           <div class="column">
+            <${TaskStrip} chat=${chat} />
             <${Composer} key=${chat.id} chat=${chat} target=${chatTarget(chat)} live=${live}
               onTarget=${(t) => switchModel(chat.id, t)} temporary=${chat.temporary} />
             <p class="disclaimer">${chat.kind === 'agent' ? 'Agents can make mistakes. Check changes before you keep them.' : 'Replies can be wrong. Check anything important.'}</p>
@@ -173,6 +244,8 @@ function Inspector({ chat, live, tab }) {
       <button class="ib" aria-label="Close panel" onClick=${close}><${Icon} name="close" /></button>
     </div>
     <div class="insp-body">
+      ${chat.earlier > 0 && current !== 'controls' && !(isAgent && current === 'context') && html`<div class="insp-part"><span>Without the ${chat.earlier.toLocaleString()} older ${chat.earlier === 1 ? 'message' : 'messages'} that aren’t loaded yet.</span>
+        <button class="btn" disabled=${chat.readingEarlier} onClick=${() => loadEarlier(chat.id, true)}>Load all</button></div>`}
       ${current === 'context' && (isAgent ? html`<${AgentContext} chat=${chat} live=${live} />` : html`<${ModelContext} chat=${chat} />`)}
       ${current === 'controls' && html`<${Controls} chat=${chat} />`}
       ${current === 'files' && html`<${ChatFiles} chat=${chat} live=${live} />`}

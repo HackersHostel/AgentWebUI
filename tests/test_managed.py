@@ -44,7 +44,7 @@ async def test_an_embed_link_signs_in_once(settings_for, client_for):
     client = await client_for(settings_for(password="secret", embed_secret=SECRET, frame_ancestors=(DASHBOARD,)))
     token = embed_link_token(SECRET)
     first = await client.get(f"/embed?token={token}", allow_redirects=False)
-    assert first.status == 302 and first.headers["Location"] == "/"
+    assert first.status == 302 and first.headers["Location"] == "./"
     cookie = first.cookies["awl_session"]
     assert cookie["samesite"] == "None" and cookie["secure"]
     # Secure cookies don't travel over the test's plain HTTP, so hand it back the way a browser on HTTPS would.
@@ -77,6 +77,18 @@ async def test_a_locked_folder_ignores_the_folder_asked_for(settings_for, client
     client = await client_for(settings_for(lock_folder=True))
     chat = await (await client.post("/api/chats", json={"target": "agent:fake", "cwd": str(elsewhere)})).json()
     assert chat["cwd"] == str(tmp_path.resolve())
+
+
+async def test_folder_command_names_the_folder_of_a_new_chat(settings_for, client_for, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    client = await client_for(settings_for(folder_command=("echo", str(project))))
+    assert (await (await client.get("/api/config")).json())["folder_command"] is True
+    assert (await (await client.get("/api/folder")).json()) == {"folder": str(project.resolve())}
+    # not shared, relative, nothing printed, missing
+    for command in (("echo", "/"), ("echo", "project"), ("false",), ("no-such-command",)):
+        client = await client_for(settings_for(folder_command=command))
+        assert (await (await client.get("/api/folder")).json()) == {"folder": ""}
 
 
 async def test_a_locked_model_cannot_be_chosen_or_changed(settings_for, client_for, monkeypatch, tmp_path):

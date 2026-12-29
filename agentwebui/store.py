@@ -51,6 +51,18 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tasks (
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    state TEXT NOT NULL,
+    tool TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',
+    output TEXT NOT NULL DEFAULT '',
+    started_at REAL NOT NULL,
+    ended_at REAL,
+    PRIMARY KEY (chat_id, id)
+);
 CREATE TABLE IF NOT EXISTS agent_options (
     agent_id TEXT PRIMARY KEY,
     options TEXT NOT NULL,
@@ -200,24 +212,50 @@ class Store:
         rows = self.db.execute("SELECT * FROM messages WHERE chat_id = ? ORDER BY id", (chat_id,)).fetchall()
         return [_message(row) for row in rows]
 
-    def messages(self, chat_id: str) -> list[dict[str, Any]]:
-        """The thread on screen, oldest first. Each message lists its siblings (other versions) by id."""
-        everything = self._all(chat_id)
+    def _thread(self, chat_id: str) -> list[dict[str, Any]]:
+        """The thread on screen, oldest first: only each message's `id` and its `siblings` (other versions) by id."""
+        everything = [dict(row) for row in self.db.execute(
+            "SELECT id, parent, role FROM messages WHERE chat_id = ? ORDER BY id", (chat_id,))]
         if not everything:
             return []
         by_id = {m["id"]: m for m in everything}
+        versions: dict[tuple[int, str], list[int]] = {}
+        for m in everything:
+            versions.setdefault((m["parent"], m["role"]), []).append(m["id"])
         chat = self.get_chat(chat_id)
-        leaf = chat["leaf"] if chat and chat["leaf"] in by_id else everything[-1]["id"]
+        node = by_id.get(chat["leaf"] if chat else None) or everything[-1]
         thread = []
-        node = by_id.get(leaf)
         while node is not None:
-            thread.append(node)
+            thread.append({"id": node["id"], "siblings": versions[node["parent"], node["role"]]})
             node = by_id.get(node["parent"])
         thread.reverse()
-        for message in thread:
-            message["siblings"] = [m["id"] for m in everything
-                                   if m["parent"] == message["parent"] and m["role"] == message["role"]]
         return thread
+
+    def _read(self, chat_id: str, thread: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not thread:
+            return []
+        rows = self.db.execute("SELECT * FROM messages WHERE chat_id = ? AND id BETWEEN ? AND ?",
+                               (chat_id, thread[0]["id"], thread[-1]["id"]))
+        wanted = {m["id"] for m in thread}
+        found = {row["id"]: _message(row) for row in rows if row["id"] in wanted}
+        return [{**found[m["id"]], "siblings": list(m["siblings"])} for m in thread]
+
+    def messages(self, chat_id: str) -> list[dict[str, Any]]:
+        """The thread on screen, oldest first. Each message lists its siblings (other versions) by id."""
+        return self._read(chat_id, self._thread(chat_id))
+
+    def newest(self, chat_id: str, limit: int, start: int | None = None,
+               before: int | None = None) -> tuple[list[dict[str, Any]], int]:
+        """The last `limit` messages of the thread (0: all), and how many came earlier. With `start`, at least from that
+        message on; with `before`, only what came before that message."""
+        thread = self._thread(chat_id)
+        at = {m["id"]: i for i, m in enumerate(thread)}
+        if before is not None:
+            thread = thread[:at.get(before, 0)]
+        first = max(0, len(thread) - limit) if limit else 0
+        if start in at:
+            first = min(first, at[start])
+        return self._read(chat_id, thread[first:]), first
 
     def get_message(self, chat_id: str, message_id: int) -> dict[str, Any] | None:
         row = self.db.execute("SELECT * FROM messages WHERE chat_id = ? AND id = ?", (chat_id, message_id)).fetchone()
@@ -266,6 +304,25 @@ class Store:
     def claim_files(self, file_ids: list[str], chat_id: str) -> None:
         for file_id in file_ids:
             self.db.execute("UPDATE files SET chat_id = ? WHERE id = ? AND chat_id = ''", (chat_id, file_id))
+
+    # --- background tasks ---
+    def save_task(self, chat_id: str, task: dict[str, Any]) -> None:
+        self.db.execute("INSERT OR REPLACE INTO tasks (chat_id, id, name, state, tool, path, output, started_at, ended_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (chat_id, *(task[k] for k in (
+                            "id", "name", "state", "tool", "path", "output", "started_at", "ended_at"))))
+
+    def tasks(self, chat_id: str) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.db.execute("SELECT * FROM tasks WHERE chat_id = ? ORDER BY started_at", (chat_id,))]
+
+    def clear_tasks(self, chat_id: str) -> None:
+        """Forget the tasks that ended."""
+        self.db.execute("DELETE FROM tasks WHERE chat_id = ? AND state != 'running'", (chat_id,))
+
+    def lose_tasks(self) -> list[str]:
+        """After a restart: no agent is left that could report how a task ended. The chats that had one."""
+        chats = [row["chat_id"] for row in self.db.execute("SELECT DISTINCT chat_id FROM tasks WHERE state = 'running'")]
+        self.db.execute("UPDATE tasks SET state = 'lost', ended_at = ? WHERE state = 'running'", (time.time(),))
+        return chats
 
     # --- projects ---
     def list_projects(self) -> list[dict[str, Any]]:

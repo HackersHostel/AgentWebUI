@@ -116,22 +116,24 @@ export function ModelPicker({ value, onPick, chat, tab: initialTab, onClose }) {
       </div>
     </div>
     ${hotItem && html`<div class="picker-detail">
-      <div style="display: flex; flex-direction: column; gap: 10px">
-        <${Logo} name=${hotItem.mark} tile size=${40} radius=${11} fallback=${hotItem.logo} />
-        <div><div style="font-size: 16px; font-weight: 600; letter-spacing: -0.01em">${hotItem.name}</div>
-          <div class="mono" style="font-size: 11.5px; color: var(--tx-3); margin-top: 2px; word-break: break-all">${hotItem.raw}</div></div>
-        <p style="margin: 0; font-size: 13px; line-height: 1.55; color: var(--tx-2)">${hotItem.desc}</p>
-        ${hotItem.why && html`<p class="picker-why" style="margin: 0; font-size: 12px; line-height: 1.5; color: var(--tx-3)">${hotItem.why}</p>`}
+      <div class="picker-about" key=${hotItem.value}>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <${Logo} name=${hotItem.mark} tile size=${40} radius=${11} fallback=${hotItem.logo} />
+          <div><div style="font-size: 16px; font-weight: 600; letter-spacing: -0.01em">${hotItem.name}</div>
+            <div class="mono" style="font-size: 11.5px; color: var(--tx-3); margin-top: 2px; word-break: break-all">${hotItem.raw}</div></div>
+          <p style="margin: 0; font-size: 13px; line-height: 1.55; color: var(--tx-2)">${hotItem.desc}</p>
+          ${hotItem.why && html`<p class="picker-why" style="margin: 0; font-size: 12px; line-height: 1.5; color: var(--tx-3)">${hotItem.why}</p>`}
+        </div>
+        <div class="kv-list small">
+          <div><span>Provider</span><span>${hotGroup?.name}</span></div>
+          <div><span>Runs</span><span>${hotGroup?.where}</span></div>
+          <div><span>Can</span><span>${hotItem.kind === 'agent' ? 'read and edit files, run commands' : 'chat, read images and files'}</span></div>
+        </div>
+        ${hotItem.kind === 'agent' && html`<div><div class="cap" style="margin-bottom: 6px">Models</div>
+          ${hotItem.models?.length ? html`<div style="display: flex; flex-wrap: wrap; gap: 6px">${hotItem.models.map((m) => html`<span class="tn" key=${m.value} title=${m.description}>${m.name}</span>`)}</div>`
+            : html`<div class="sub" style="margin: 0">${config.lock_model ? 'The server sets this agent’s model.' : hotItem.models ? 'This agent offers no model choice.' : 'Pick the model after choosing the agent: the agent bar shows its models.'}</div>`}</div>`}
       </div>
-      <div class="kv-list small">
-        <div><span>Provider</span><span>${hotGroup?.name}</span></div>
-        <div><span>Runs</span><span>${hotGroup?.where}</span></div>
-        <div><span>Can</span><span>${hotItem.kind === 'agent' ? 'read and edit files, run commands' : 'chat, read images and files'}</span></div>
-      </div>
-      ${hotItem.kind === 'agent' && html`<div><div class="cap" style="margin-bottom: 6px">Models</div>
-        ${hotItem.models?.length ? html`<div style="display: flex; flex-wrap: wrap; gap: 6px">${hotItem.models.map((m) => html`<span class="tn" key=${m.value} title=${m.description}>${m.name}</span>`)}</div>`
-          : html`<div class="sub" style="margin: 0">${config.lock_model ? 'The server sets this agent’s model.' : hotItem.models ? 'This agent offers no model choice.' : 'Pick the model after choosing the agent: the agent bar shows its models.'}</div>`}</div>`}
-      <div style="margin-top: auto; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
         <button class="btn btn-p" style="height: 36px" onClick=${() => use(hotItem)}>Use ${hotItem.name}</button>
         <button class="btn" style="height: 36px" onClick=${() => toggleFav(hotItem)}>
           <${Icon} name="star" style=${favs[hotItem.value] ? 'fill: var(--warn); color: var(--warn)' : ''} />${favs[hotItem.value] ? 'Remove from favorites' : 'Add to favorites'}</button>

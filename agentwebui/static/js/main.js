@@ -10,11 +10,11 @@ import { ModelPicker } from './picker.js';
 import { Palette, Shortcuts } from './palette.js';
 import { Confirm, Toasts, Dialog, closeTopLayer } from './ui.js';
 import { Icon } from './icons.js';
-import { SignIn, SystemState, OfflineBanner, Loading } from './states.js';
+import { SignIn, SystemState, OfflineBanner, Loading, LoginEnded, backAfterLogin } from './states.js';
 import { FilesScreen, FilePicker } from './files.js';
 import { ProjectDialog, MoveDialog } from './projects.js';
 import { VoiceMode } from './voice.js';
-import { loadConfig, loadChats, loadProjects, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel, refreshAgentQuota } from './actions.js';
+import { loadConfig, loadChats, loadProjects, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel, refreshAgentQuota, pollTasks } from './actions.js';
 
 const prefs = loadPrefs();
 store.set({ prefs, chatPrefs: loadChatPrefs(), sidebar: local.get('sidebar', 'open') });
@@ -90,6 +90,10 @@ function Shell() {
 function App() {
   const { signedIn, config, bootError } = useStore((s) => ({ signedIn: s.signedIn, config: s.config, bootError: s.bootError }));
   useEffect(() => {
+    const poll = setInterval(() => { if (store.get().signedIn) pollTasks(); }, 3000);
+    return () => clearInterval(poll);
+  }, []);
+  useEffect(() => {
     const onHash = () => onRoute();
     window.addEventListener('hashchange', onHash);
     window.addEventListener('awl:signed-in', boot);
@@ -134,11 +138,12 @@ function App() {
   }, []);
   if (bootError) return html`<${SystemState} kind="error" detail=${bootError} />`;
   if (signedIn === false) return html`<${SignIn} /><${Toasts} />`;
-  if (!config) return html`<${Loading} />`;
-  return html`<${Shell} /><${Overlay} /><${Voice} /><${Toasts} />`;
+  if (!config) return html`<${LoginEnded} /><${Loading} />`;
+  return html`<${LoginEnded} /><${Shell} /><${Overlay} /><${Voice} /><${Toasts} />`;
 }
 
 async function boot() {
+  backAfterLogin();
   try {
     const session = await api('/api/session');
     store.set({ passwordRequired: session.password_required, emailRequired: session.email_required, signedIn: session.signed_in });

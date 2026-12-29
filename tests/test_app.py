@@ -44,6 +44,11 @@ def test_environment_wins_and_a_public_host_needs_a_password(tmp_path):
     with pytest.raises(config.ConfigError, match="PASSWORD"):
         config.load(env, environ={"HOST": "0.0.0.0"})
     assert config.load(env, environ={"HOST": "0.0.0.0", "PASSWORD": "pw"}).host == "0.0.0.0"
+    settings = config.load(env, environ={"HOST": "0.0.0.0", "PROXY_AUTH": "Chat.example.com, other.example.com"})
+    assert settings.host == "0.0.0.0" and settings.proxy_auth == ("chat.example.com", "other.example.com")
+    for value in ("true", "false", "https://chat.example.com", "chat.example.com:8443", "*"):
+        with pytest.raises(config.ConfigError, match="PROXY_AUTH"):
+            config.load(env, environ={"HOST": "0.0.0.0", "PROXY_AUTH": value})
 
 
 async def test_models_are_listed_from_the_provider(settings_for, client_for, fake_openai):
@@ -267,6 +272,16 @@ async def test_cross_site_and_non_json_writes_are_refused(settings_for, client_f
     assert (await client.post("/api/chats", data="target=agent:fake",
                               headers={"Content-Type": "text/plain"})).status == 415
     assert (await client.get("/api/chats", headers={"Host": "evil.test"})).status == 403
+
+
+async def test_behind_a_proxy_that_signs_people_in_only_its_host_names_work(settings_for, client_for):
+    client = await client_for(settings_for(proxy_auth=("chat.example.com",)))
+    for host in ("chat.example.com", "Chat.example.com:8443", "localhost:3000"):
+        assert (await client.get("/api/chats", headers={"Host": host})).status == 200
+    for host in ("evil.test", "chat.example.com.evil.test"):  # a page that points its own name at this server
+        assert (await client.get("/api/chats", headers={"Host": host})).status == 403
+    assert (await client.post("/api/chats", json={"target": "agent:fake"},
+                              headers={"Host": "chat.example.com", "Origin": "https://evil.test"})).status == 403
 
 
 async def test_search_finds_titles_and_message_text(settings_for, client_for, fake_openai):
@@ -829,7 +844,7 @@ async def test_a_brand_logo_replaces_the_logo_of_every_theme(settings_for, clien
     logo.write_bytes(b"\x89PNG\r\n\x1a\n")
     client = await client_for(settings_for(brand_logo=str(logo)))
     assert '<html lang="en" class="app" data-own-logo>' in await (await client.get("/")).text()
-    assert (await (await client.get("/manifest.webmanifest")).json())["icons"] == [{"src": "/brand/logo", "sizes": "any", "type": "image/png"}]
+    assert (await (await client.get("/manifest.webmanifest")).json())["icons"] == [{"src": "brand/logo", "sizes": "any", "type": "image/png"}]
     assert await (await client.get("/brand/logo")).read() == b"\x89PNG\r\n\x1a\n"
 
 
@@ -841,7 +856,7 @@ async def test_an_agent_can_have_its_own_logo(settings_for, client_for, tmp_path
         replace(agent, id="own", logo=str(logo)), replace(agent, id="web", logo="https://example.com/robot.svg"),
         replace(agent, id="gone", logo=str(tmp_path / "gone.svg")), replace(agent, id="plain"))))
     logos = {a["id"]: a["logo"] for a in (await (await client.get("/api/config")).json())["agents"]}
-    assert logos == {"own": "/api/agents/own/logo", "web": "https://example.com/robot.svg", "gone": "", "plain": ""}
+    assert logos == {"own": "api/agents/own/logo", "web": "https://example.com/robot.svg", "gone": "", "plain": ""}
     response = await client.get("/api/agents/own/logo")
     assert response.status == 200 and response.content_type == "image/png" and await response.read() == logo.read_bytes()
     for other in ("web", "gone", "plain", "nobody"):
@@ -857,9 +872,9 @@ async def test_the_browser_checks_client_files_after_an_update(settings_for, cli
 async def test_the_page_loads_the_client_from_an_address_that_changes_with_it(settings_for, client_for):
     client = await client_for(settings_for())
     page = await (await client.get("/")).text()
-    script = re.search(r'<script type="module" src="(/assets/[0-9a-f]{12}/js/main\.js)"', page)
-    assert script and (await client.get(script.group(1))).status == 200
-    assert '"/assets/css/' not in page
+    script = re.search(r'<script type="module" src="(assets/[0-9a-f]{12}/js/main\.js)"', page)
+    assert script and (await client.get("/" + script.group(1))).status == 200
+    assert '"assets/css/' not in page and '"/' not in page  # relative, so a proxy can serve the page under a path
 
 
 async def test_every_logo_the_client_names_is_served(settings_for, client_for):
