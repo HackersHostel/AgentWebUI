@@ -200,6 +200,7 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `modes` | `modes`: `{"current", "available": [{"id", "name", "description"}]}` | At the start of an agent reply, and when the mode changes |
 | `config` | `config`: the agent's options with their current values; `modes` | At the start of an agent reply, and when an option changes |
 | `commands` | `commands`: the agent's slash commands, `[{"name", "description", "hint"}]` | When the agent lists them |
+| `title` | `title`: the chat's new title | When the agent names the chat |
 | `quota` | `quota`: the normalized account-quota snapshot, `{"pools": [...]}` | At the start of an agent reply, when it changes, and after a reply |
 | `notice` | `text`: something worth knowing, such as the agent having restarted | Any time |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |

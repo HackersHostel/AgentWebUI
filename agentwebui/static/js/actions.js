@@ -193,6 +193,7 @@ function agentState(chat, live) {
 async function follow(id, response) {
   let queue = [];
   let scheduled = false;
+  let titled = false; // the agent named the chat
   const known = store.get().chat?.id === id ? store.get().chat : store.get().chats.find((chat) => chat.id === id);
   const quotaAgentId = known?.kind === 'agent' ? known.target : null;
   const flush = () => {
@@ -218,8 +219,11 @@ async function follow(id, response) {
       }
     }
     setLive(id, live);
+    if (events.some((e) => e.type === 'title')) { titled = true; loadChats(); }
     if (events.some((e) => e.type === 'end')) {
       loadChats();
+      // An agent can name the chat a moment after a short reply.
+      if (!titled && store.get().chats.some((c) => c.id === id && c.kind === 'agent')) setTimeout(loadChats, 5000);
       notifyDone(id, live);
     }
     if (events.some((e) => e.type === 'permission')) notifyWaiting(id);

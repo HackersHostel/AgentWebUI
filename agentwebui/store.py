@@ -113,6 +113,11 @@ class Store:
         row = self.db.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
         return _chat(row) if row else None
 
+    def session_chats(self, target: str, session_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute("SELECT * FROM chats WHERE kind = 'agent' AND target = ? AND session_id = ?",
+                               (target, session_id)).fetchall()
+        return [_chat(row) for row in rows]
+
     def create_chat(self, kind: str, target: str, cwd: str = "", title: str = "", config: dict | None = None,
                     project_id: str = "", prefix: str = "") -> dict[str, Any]:
         now = time.time()
