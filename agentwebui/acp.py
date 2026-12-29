@@ -292,12 +292,20 @@ def choices_of(option: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
+def _steers(result: Any) -> bool:
+    """Whether an agent's answer to `initialize` says that it has the `_session/steering` extension."""
+    meta = result.get("_meta") if isinstance(result, dict) else None
+    steering = meta.get("steering") if isinstance(meta, dict) else None
+    return isinstance(steering, dict) and steering.get("supported") is True
+
+
 class AgentProcess:
     def __init__(self, spec: Agent) -> None:
         self.spec = spec
         self.proc: asyncio.subprocess.Process | None = None
         self.rpc: Rpc | None = None
         self.capabilities: dict[str, Any] = {}
+        self.steers = False  # takes a message into a running reply
         self.sessions: dict[str, Session] = {}
         self.quota: dict[str, Any] | None = None
         self.quota_stale = False  # the snapshot is from an earlier connection, or the last read failed
@@ -306,6 +314,7 @@ class AgentProcess:
         self.lock = asyncio.Lock()
         self.on_options: Callable[[str, list[dict[str, Any]]], None] | None = None  # the server caches them
         self.on_quota: Callable[[str, dict[str, Any]], None] | None = None  # the server keeps the last snapshot
+        self.on_title: Callable[[str, str, str], None] | None = None  # (agent id, session id, title)
         self.early: dict[str, list[dict[str, Any]]] = {}  # updates that came before session/new answered
 
     @property
@@ -350,6 +359,7 @@ class AgentProcess:
             self.capabilities = (result or {}).get("agentCapabilities") or {}
             if not isinstance(self.capabilities, dict):
                 self.capabilities = {}
+            self.steers = _steers(result)
             if self.capabilities.get("quota") is not None:
                 await self.refresh_quota()
             log.info("started agent %s (pid %s)", self.spec.id, self.proc.pid)
@@ -471,6 +481,17 @@ class AgentProcess:
             session.turn = None
             self.last_used = time.monotonic()
 
+    async def steer(self, session_id: str, blocks: list[dict[str, Any]]) -> bool:
+        """Give the agent a message while it works, without stopping it. False when it didn't take it, such as
+        when its reply had just ended."""
+        assert self.rpc
+        try:
+            result = await self.rpc.request("_session/steering", {
+                "sessionId": session_id, "prompt": blocks, "_meta": {"steering": {"idleBehavior": "promptRequired"}}})
+        except (RpcError, TimeoutError) as exc:
+            raise AgentError(self._why(exc)) from None
+        return isinstance(result, dict) and result.get("outcome") == "injected"
+
     def cancel(self, session_id: str) -> None:
         if self.rpc:
             self.rpc.notify("session/cancel", {"sessionId": session_id})
@@ -582,6 +603,9 @@ class AgentProcess:
                                 for c in update.get("availableCommands") or [] if isinstance(c, dict) and c.get("name")]
             if session.turn:
                 session.turn.emit("commands", commands=session.commands)
+        elif kind == "session_info_update":
+            if isinstance(update.get("title"), str) and self.on_title:
+                self.on_title(self.spec.id, str(params.get("sessionId")), update["title"])
         elif session.turn and not session.loading:
             session.turn.apply(update)
 

@@ -114,7 +114,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 60; width: min(420px, calc(100% - 32px)); }
 .toast { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--bg-elev); box-shadow: var(--shadow); font-size: 13px; animation: toast-in 180ms cubic-bezier(.2,0,0,1); }
 .toast .i { color: var(--tx-3); }
-.toast span { flex: 1; }
+.toast span:not(.flag) { flex: 1; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px); } }
 
 /* misc atoms */
@@ -123,6 +123,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .hr { height: 1px; background: var(--line); }
 .card { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-raised); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tx-3); animation: pulse 1.2s infinite; flex: none; }
+/* A chat that waits for you: "!" for an approval, "?" for a question, in the accent of the theme. */
+.flag { width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--ac-tx) 16%, transparent); color: var(--ac-tx); display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 11px; font-weight: 700; line-height: 1; }
 @keyframes pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ac-soft); border-top-color: var(--ac-tx); flex: none; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

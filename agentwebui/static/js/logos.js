@@ -30,7 +30,8 @@ const PROVIDERS = [[/azure/, 'azure'], [/amazonaws|bedrock|^aws\b/, 'aws'], [/nv
 
 const find = (rules, text) => rules.find(([re]) => re.test(String(text || '').toLowerCase()))?.[1] || null;
 
-export const agentLogo = (agent) => agent && find(AGENTS, `${agent.id} ${agent.name} ${agent.command || ''}`);
+// Its own (AGENT_<ID>_LOGO, an address) before a known name.
+export const agentLogo = (agent) => agent && (agent.logo || find(AGENTS, `${agent.id} ${agent.name} ${agent.command || ''}`));
 export const modelLogo = (name) => find(MAKERS, name);
 export const providerLogo = (provider) => provider && find(PROVIDERS, `${provider.id} ${provider.url || provider.host || ''}`);
 
@@ -45,6 +46,7 @@ export function targetLogo(value, config) {
 }
 
 const src = (file) => new URL(`../logos/${file}`, import.meta.url).href;
+const isAddress = (name) => name.includes('/');
 
 function Glyph({ name, size }) {
   if (MONO.has(name)) {
@@ -54,14 +56,14 @@ function Glyph({ name, size }) {
     return html`<span class="logo-glyph" style=${`position: relative; width: ${size}px; height: ${size}px`}>${mono}
       <img src=${src(ACCENTS[name])} alt="" width=${size} height=${size} style="position: absolute; inset: 0" /></span>`;
   }
-  return html`<img class="logo-glyph" src=${src(FILES[name])} alt="" width=${size} height=${size} />`;
+  return html`<img class="logo-glyph" src=${isAddress(name) ? name : src(FILES[name])} alt="" width=${size} height=${size} />`;
 }
 
 // A logo on its own (size = the glyph), or in a rounded tile (size = the tile). Without a logo: the fallback
 // gradient tile with an optional icon, or just the icon.
 export function Logo({ name, size = 16, tile = false, fallback, icon, iconSize, radius }) {
   const round = `border-radius: ${radius ?? Math.round(size * 0.28)}px`;
-  if (name && FILES[name]) {
+  if (name && (isAddress(name) || FILES[name])) {
     if (!tile) return html`<${Glyph} name=${name} size=${size} />`;
     return html`<span class="logo-tile" style=${`width: ${size}px; height: ${size}px; ${round}`}><${Glyph} name=${name} size=${Math.round(size * 0.62)} /></span>`;
   }

@@ -4,7 +4,8 @@ Models:  PROVIDER_<ID>_URL, PROVIDER_<ID>_KEY, PROVIDER_<ID>_MODELS (comma list;
          PROVIDER_<ID>_NAME, PROVIDER_<ID>_LOCAL (true or false: whether its models are local, in place of the check)
 Agents:  AGENT_<ID>_COMMAND (an ACP agent's command line), AGENT_<ID>_NAME, AGENT_<ID>_CWD, AGENT_<ID>_MODEL,
          AGENT_<ID>_MODELS (comma list; the only models the page offers for that agent),
-         AGENT_<ID>_PROVIDER (optional provider switcher command; see provider_switch.py)
+         AGENT_<ID>_PROVIDER (optional provider switcher command; see provider_switch.py),
+         AGENT_<ID>_LOGO (a file path or an https:// URL)
 Files:   FILES_ROOTS (folders the file manager may open and agents may work in; else WORKSPACE_DIR and agent folders)
 A value may name another variable as ${NAME}, so keys can stay in the shell environment.
 """
@@ -46,6 +47,7 @@ class Agent:
     models: tuple[str, ...] = ()  # when set, the only models the page offers, whatever the agent lists
     mode: str = ""  # the mode (id or name) a new session starts in, e.g. "Accept all edits"
     provider_command: tuple[str, ...] = ()  # optional `state` / `switch <id>` helper; empty: no switcher
+    logo: str = ""  # a file path or an https:// URL, in place of the logo the page picks itself
 
 
 @dataclass(frozen=True)
@@ -152,7 +154,7 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
             provider_command = tuple(shlex.split(values.get("PROVIDER", "")))
             agents.append(Agent(ident, values.get("NAME") or ident, command,
                                 os.path.expanduser(values.get("CWD") or workspace), values.get("MODEL", ""), models,
-                                values.get("MODE", ""), provider_command))
+                                values.get("MODE", ""), provider_command, values.get("LOGO", "").strip()))
 
     try:
         port = int(env.get("PORT", "3000"))
