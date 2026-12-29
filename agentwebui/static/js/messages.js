@@ -159,6 +159,8 @@ function Part({ part, chat, live, last, lastPart, more }) {
     case 'text': return html`<${Markdown} text=${part.text} streaming=${live && lastPart} chat=${chat} open=${last && lastPart} />`;
     case 'thought': return html`<${Reasoning} part=${part} live=${live && lastPart} />`;
     case 'plan': return html`<${Plan} part=${part} />`;
+    case 'user': return html`<div class="msg-user"><${Attachments} files=${part.files} />${part.text && html`<div class="bubble">${part.text}</div>`}
+      <span class="meta">Sent while the agent worked</span></div>`;
     case 'tool': return html`<${ToolCall} part=${part} chat=${chat} />`;
     case 'permission': return html`<${Permission} part=${part} chat=${chat} more=${more} />`;
     case 'notice': return html`<div class="nt info"><${Icon} name="info" /><div><b>${part.text}</b></div></div>`;

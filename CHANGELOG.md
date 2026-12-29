@@ -21,6 +21,8 @@ change settings or behavior, and its entry says how.
   original provider.
 - Send messages while a reply is running: they wait above the message box, where you can edit or remove them, and are
   sent in order when it ends, even with the page closed. After a stop or an error they are held until you send them.
+- **Send now** on a waiting message gives it to the agent while it works, without stopping it. It shows for agents that
+  announce the ACP `_session/steering` extension. **Interrupt** stops the reply and sends the message instead.
 - Docs for running it on your own computer (a model, an agent, where agents work, how to tell it started and how
   to update), how `.env` is read, what stops it from starting, setting up each agent, what `DATA_DIR` holds, what a
   backup leaves out, and how to restore one. The HTTP API, its events and embed-link signing are in `docs/API.md`,

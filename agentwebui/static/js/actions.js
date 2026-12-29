@@ -172,6 +172,8 @@ function fold(live, event) {
       return { ...live, commands: event.commands };
     case 'quota':
       return { ...live, quota: event.quota, quotaStale: false };
+    case 'steers':
+      return { ...live, steers: true };
     case 'error':
       return { ...live, error: event.message };
     default:
@@ -282,6 +284,16 @@ export async function unqueue(id, itemId) {
     if (chat?.id === id) store.set({ chat: { ...chat, queued: (chat.queued || []).filter((i) => i.id !== itemId) } });
     return item;
   } catch (e) { toast(e.message); return null; }
+}
+
+// Give a waiting message to the agent while it works. The reply's events then show it there.
+export async function sendNow(id, itemId) {
+  try { await api(`/api/chats/${id}/queue/${itemId}/send`, { method: 'POST' }); } catch (e) { toast(e.message); }
+}
+
+// Stop the reply and send a waiting message instead.
+export async function interruptWith(id, itemId) {
+  try { await api(`/api/chats/${id}/queue/${itemId}/interrupt`, { method: 'POST' }); } catch (e) { toast(e.message); }
 }
 
 // Send a message. A new chat is created first from the home screen's choices (target, folder, the agent's
@@ -502,6 +514,9 @@ export async function exportChat(id, format) {
       lines.push(m.role === 'user' ? '## You' : `## ${m.meta?.agent || who}`, '');
       for (const f of m.meta?.files || []) lines.push(`- Attached: ${f.name}`);
       lines.push(m.content || '', '');
+      for (const p of (m.parts || []).filter((x) => x.type === 'user')) {
+        lines.push(`**You, while it worked:** ${[p.text, ...p.files.map((f) => `(attached: ${f.name})`)].filter(Boolean).join(' ')}`, '');
+      }
     }
     saveFile(`${name}.md`, lines.join('\n'), 'text/markdown');
   } catch (e) { toast(e.message); }

@@ -131,3 +131,38 @@ async def test_a_held_message_stays_with_its_chat_when_you_switch(page, button):
         await page.wait_for_selector(".bubble >> text=two")
     else:
         await page.wait_for_function("() => document.querySelector('#composer')?.value === 'two'")
+
+
+async def test_a_waiting_message_can_be_sent_while_the_agent_works(page, monkeypatch):
+    monkeypatch.setenv("FAKE_STEER", "1")
+    await show(page, await new_chat(page, "slow"))
+    await page.wait_for_selector(".chat-screen .ab")
+    await say(page, "one")
+    await page.wait_for_selector(".msg-ai >> text=Working")
+    await say(page, "two")
+    await page.click(".queue >> text=Send now")
+    await page.wait_for_selector(".msg-ai >> text=Also: two")
+    assert await page.locator(".msg-ai .msg-user .bubble").all_inner_texts() == ["two"]
+    assert await page.locator(".queue").count() == 0
+
+
+async def test_send_now_is_not_offered_when_the_agent_can_not_take_it(page):
+    await show(page, await new_chat(page, "slow"))
+    await page.wait_for_selector(".chat-screen .ab")
+    await say(page, "one")
+    await page.wait_for_selector(".msg-ai >> text=Working")
+    await say(page, "two")
+    await page.wait_for_selector("text=Sent when this reply ends")
+    assert await page.locator("text=Send now").count() == 0
+
+
+async def test_a_waiting_message_can_replace_the_reply(page):
+    await show(page, await new_chat(page, "slow"))
+    await page.wait_for_selector(".chat-screen .ab")
+    await say(page, "one")
+    await page.wait_for_selector(".msg-ai >> text=Working")
+    await say(page, "two")
+    await page.click(".queue >> text=Interrupt")
+    await page.wait_for_selector(".msg-user >> text=two")
+    await page.wait_for_selector(".queue", state="detached")
+    await page.wait_for_selector("[aria-label='Stop reply']")

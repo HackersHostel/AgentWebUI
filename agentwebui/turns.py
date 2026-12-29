@@ -3,7 +3,8 @@ is building, and the permission questions it is waiting on.
 
 Parts are what the saved reply keeps and the page draws: text, thought (with how long it took), plan, tool (with
 its input, output, diffs and duration), permission (the question and the answer), file (an image or file the agent
-sent, saved on the server, or a file it points to) and outputs (the files it wrote in its folder)."""
+sent, saved on the server, or a file it points to), outputs (the files it wrote in its folder) and user (a message
+the agent got while it worked)."""
 from __future__ import annotations
 
 import asyncio
@@ -32,6 +33,7 @@ class Turn:
         self.text = ""
         self.done = False
         self.cancelled = False
+        self.interrupted = False  # stopped to send a waiting message, so the waiting messages go on
         self.started = time.monotonic()
         self.task: asyncio.Task[None] | None = None
         self.questions: dict[str, asyncio.Future[str | None]] = {}
@@ -63,6 +65,11 @@ class Turn:
         if self.touched:
             part = self._add({"type": "outputs", "id": "outputs", "paths": list(self.touched)})
             self.emit("part", part=part)
+
+    def add_message(self, text: str, files: list[dict[str, Any]]) -> None:
+        """A message the agent got in the middle of this reply."""
+        part = self._add({"type": "user", "id": secrets.token_hex(6), "text": text, "files": files})
+        self.emit("part", part=part)
 
     def add_media(self, content: dict[str, Any]) -> dict[str, Any] | None:
         """An image, audio clip, embedded file or file link the agent sent. Bytes are saved, links are kept."""
