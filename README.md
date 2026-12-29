@@ -348,6 +348,10 @@ FILES_ROOTS=~/code,~/notes         # what Files shows and where agents may work
   `EMBED_SECRET`, and have the site open the frame at a one-time `/embed?token=…` link it signs
   ([docs/API.md](docs/API.md#signing-embed-links) shows how). `LOCK_MODEL` and `LOCK_FOLDER` hide the model and
   folder choices when the site decides them.
+- `PROXY_AUTH=chat.example.com` lets the server listen on any address without `PASSWORD`, for a proxy in front that
+  signs people in itself. List the host names people open (comma-separated), and have the proxy pass `Host` on: the
+  server answers only those and localhost. Anyone who can reach the port without that proxy gets in, so make sure
+  nobody can.
 - `LOGIN_EMAIL` (with `PASSWORD`) makes sign-in ask for that email too, for a dashboard that hands out logins.
 - Models and agents come only from `.env`; the browser switches between them, hides models you don't use, and
   remembers your defaults (Settings › Chat has "Reset to defaults"). `AGENT_<ID>_MODELS` limits an agent's model
@@ -457,7 +461,8 @@ systemd the reason is in `journalctl -u agentwebui`.
 
 | It says | Do this |
 |---|---|
-| `HOST=0.0.0.0 is reachable from other machines: set PASSWORD in .env` | Set `PASSWORD`, or keep `HOST=127.0.0.1` |
+| `HOST=0.0.0.0 is reachable from other machines: set PASSWORD in .env` | Set `PASSWORD`, keep `HOST=127.0.0.1`, or name the proxy that signs people in with `PROXY_AUTH` |
+| `PROXY_AUTH takes the proxy's host names like chat.example.com, not 'true'` | Write the names alone, without `https://` or a port, separated by commas |
 | `LOGIN_EMAIL is asked for together with PASSWORD, so it needs PASSWORD too` | Set `PASSWORD`, or remove `LOGIN_EMAIL` |
 | `EMBED_SECRET signs browsers in, so it needs PASSWORD too` | Set `PASSWORD`, or remove `EMBED_SECRET` |
 | `EMBED_SECRET is too short: use at least 32 characters` | Make a long one, for example with `openssl rand -hex 32` |

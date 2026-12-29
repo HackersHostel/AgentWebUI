@@ -59,6 +59,7 @@ class Settings:
     port: int = 3000
     data_dir: Path = Path("data")
     password: str = ""
+    proxy_auth: tuple[str, ...] = ()  # host names of a proxy in front that signs people in: no PASSWORD needed
     login_email: str = ""  # when set, signing in asks for this email as well as PASSWORD
     user_name: str = ""
     system_prompt: str = ""
@@ -171,7 +172,8 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
                   for r in env.get("FILES_ROOTS", "").split(",") if r.strip())
     settings = Settings(
         host=env.get("HOST", "127.0.0.1"), port=port, data_dir=Path(env.get("DATA_DIR", "data")),
-        password=env.get("PASSWORD", ""), login_email=env.get("LOGIN_EMAIL", "").strip().lower(), user_name=env.get("USER_NAME", "").strip()[:60],
+        password=env.get("PASSWORD", ""), proxy_auth=tuple(h.strip().lower() for h in env.get("PROXY_AUTH", "").split(",") if h.strip()),
+        login_email=env.get("LOGIN_EMAIL", "").strip().lower(), user_name=env.get("USER_NAME", "").strip()[:60],
         system_prompt=env.get("SYSTEM_PROMPT", ""),
         workspace=os.path.expanduser(workspace), folder_command=tuple(shlex.split(env.get("FOLDER_COMMAND", ""))),
         agent_idle_minutes=idle,
@@ -184,7 +186,10 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
         embed_secret=env.get("EMBED_SECRET", "").strip(),
         frame_ancestors=tuple(env.get("FRAME_ANCESTORS", "").split()),
         lock_model=_yes(env.get("LOCK_MODEL", "")), lock_folder=_yes(env.get("LOCK_FOLDER", "")))
-    if not settings.password and not is_loopback(settings.host):
+    bad = [h for h in settings.proxy_auth if not re.fullmatch(r"[a-z0-9._-]+", h) or _yes(h) or h in ("0", "false", "no", "off")]
+    if bad:
+        raise ConfigError(f"PROXY_AUTH takes the proxy's host names like chat.example.com, not {bad[0]!r}")
+    if not settings.password and not settings.proxy_auth and not is_loopback(settings.host):
         raise ConfigError(f"HOST={settings.host} is reachable from other machines: set PASSWORD in .env")
     if settings.login_email and not settings.password:
         raise ConfigError("LOGIN_EMAIL is asked for together with PASSWORD, so it needs PASSWORD too")
