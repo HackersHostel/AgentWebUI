@@ -98,6 +98,8 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 |---|---|
 | `POST /api/chats/{id}/messages` | Send `{"text", "files": [<file ids>], "edit": <message id>}`. The response is the reply, as events. `edit` makes it a new version of that message (model chats only). `409` while a reply runs, unless `"queue": true`: the message then waits and is sent when that reply ends, and the response is `{"queued": [{"id", "text", "files", "held"}]}`. |
 | `DELETE /api/chats/{id}/queue/{item}` | Take a waiting message back. The response is the message, or `404` when it was already sent |
+| `POST /api/chats/{id}/queue/{item}/send` | Give a waiting message to the agent while it works, without stopping it. `204`; `404` when it was already sent; `409` when the agent can't take it now, and then it keeps waiting |
+| `POST /api/chats/{id}/queue/{item}/interrupt` | Stop the reply and send this waiting message right after it. The other waiting messages follow. `202`; `404` when it was already sent; `409` when no reply runs |
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
 | `POST /api/chats/{id}/cancel` | Stop the reply. `202`, or `204` when none is running |
@@ -209,11 +211,14 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `commands` | `commands`: the agent's slash commands, `[{"name", "description", "hint"}]` | When the agent lists them |
 | `title` | `title`: the chat's new title | When the agent names the chat |
 | `quota` | `quota`: the normalized account-quota snapshot, `{"pools": [...]}` | At the start of an agent reply, when it changes, and after a reply |
+| `steers` | | When the agent can get waiting messages while it works |
 | `notice` | `text`: something worth knowing, such as the agent having restarted | Any time |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |
 | `message` | `message`: the reply as saved, with its `parts` and `meta` | Last but one, always |
 | `queue` | `queued`: every message still waiting. `held` is true for those that a stop or an error kept from being sent | When that list changes, and at the end if any are left |
 | `end` | `next`: true when a waiting message was sent, so another reply is running already | Last, always |
+
+A message the agent got while it worked is a part of that reply: `user`, with `text` and `files`.
 
 A saved message has `id`, `chat_id`, `role` (`user` or `assistant`), `content` (the text), `parts`, `meta`,
 `created_at`, `parent` (the message it follows) and `siblings` (the ids of its other versions). A reply's `parts`

@@ -8,7 +8,10 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
+# Whether "slow" takes messages while it works: "" (no), "1", or "late" (it says that the reply had just ended)
+STEER = os.environ.get("FAKE_STEER", "")
 MODE = os.environ.get("FAKE_MODE", "full")
 CONFIG = os.environ.get("FAKE_CONFIG", "")
 QUOTA = os.environ.get("FAKE_QUOTA", "")  # "", "1", "update", "refresh" or "fail" (every read after the first)
@@ -101,7 +104,8 @@ def main() -> None:
             if QUOTA:
                 capabilities["quota"] = {}
             send({"jsonrpc": "2.0", "id": number, "result": {
-                "protocolVersion": 1, "authMethods": [], "agentCapabilities": capabilities}})
+                "protocolVersion": 1, "authMethods": [], "agentCapabilities": capabilities,
+                **({"_meta": {"steering": {"supported": True}}} if STEER else {})}})
         elif method == "quota/status":
             if not QUOTA:
                 send({"jsonrpc": "2.0", "id": number, "error": {"code": -32601, "message": "method not found"}})
@@ -167,7 +171,14 @@ def main() -> None:
             elif MODE == "slow":
                 note(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Working"}})
                 while (other := read()) is not None and other.get("method") != "session/cancel":
-                    pass
+                    if other.get("method") == "_session/steering":
+                        taken = STEER == "1"
+                        send({"jsonrpc": "2.0", "id": other["id"], "result": {
+                            "outcome": "injected" if taken else "promptRequired"}})
+                        if taken:
+                            time.sleep(0.2)  # it reads the message at its next step
+                            note(session, {"sessionUpdate": "agent_message_chunk", "content": {
+                                "type": "text", "text": f"Also: {text_of(other['params']['prompt'])}"}})
                 send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "cancelled"}})
             else:
                 full_turn(session, number)

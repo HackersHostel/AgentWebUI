@@ -4,7 +4,7 @@ import { Icon } from './icons.js';
 import { Logo, targetLogo, agentLogo, modelLogo } from './logos.js';
 import { Menu, MenuItem, MenuHead, MenuSep, useToggle } from './ui.js';
 import {
-  send, enqueue, unqueue, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, switchAgentProvider,
+  send, enqueue, unqueue, sendNow, interruptWith, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, switchAgentProvider,
   upload, optionChoices, choiceName,
 } from './actions.js';
 import { Attachments } from './messages.js';
@@ -153,7 +153,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     onDragOver=${(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDragging(true); } }}
     onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); }} onDrop=${onDrop}>
     ${dragging && html`<div class="drop-hint"><${Icon} name="upload" size=${20} /><b>Drop files to attach</b><span>Up to ${config?.upload_mb || 25} MB each · images, PDFs, text and code</span></div>`}
-    ${chat?.queued?.length > 0 && html`<${Queue} items=${chat.queued} running=${running} onEdit=${takeBack} onSend=${sendHeld} onRemove=${(item) => unqueue(chat.id, item.id)} />`}
+    ${chat?.queued?.length > 0 && html`<${Queue} items=${chat.queued} running=${running} onSendNow=${live?.steers && ((item) => sendNow(chat.id, item.id))} onInterrupt=${(item) => interruptWith(chat.id, item.id)} onEdit=${takeBack} onSend=${sendHeld} onRemove=${(item) => unqueue(chat.id, item.id)} />`}
     ${isAgent && html`<${AgentBar} chat=${chat} info=${info} cwd=${cwd} onCwd=${onCwd} live=${live} onPick=${pickTarget} draft=${agentConfig} onDraft=${onAgentConfig} />`}
     ${(files.length > 0 || busy.length > 0) && html`<div style="padding: 10px 12px 0"><${Attachments} files=${files} busy=${busy} onRemove=${(id) => setFiles(files.filter((f) => f.id !== id))} /></div>`}
     ${slash.length > 0 && html`<div class="slash" role="listbox" aria-label="Commands">${slash.map((c, i) => html`<button key=${c.name} role="option" aria-selected=${i === hotCommand}
@@ -200,7 +200,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
 }
 
 // Messages waiting for the reply to end. After a stop or an error they stay here until you send them or take them back.
-function Queue({ items, running, onEdit, onSend, onRemove }) {
+function Queue({ items, running, onSendNow, onInterrupt, onEdit, onSend, onRemove }) {
   // Held messages stay held while a later reply runs, so the list can have both kinds.
   const groups = [['Not sent, because the reply before it stopped', items.filter((i) => i.held)],
     ['Sent when this reply ends', items.filter((i) => !i.held)]].filter(([, list]) => list.length);
@@ -210,6 +210,8 @@ function Queue({ items, running, onEdit, onSend, onRemove }) {
       <span class="queue-text" title=${item.text}>${item.text || item.files.map((f) => f.name).join(', ')}</span>
       ${item.text && item.files.length > 0 && html`<span class="meta">${item.files.length === 1 ? '1 file' : `${item.files.length} files`}</span>`}
       ${!running && html`<button class="btn btn-g btn-sm" onClick=${() => onSend(item)}>Send</button>`}
+      ${running && onSendNow && html`<button class="btn btn-g btn-sm" title="The agent gets it at its next step, without stopping" onClick=${() => onSendNow(item)}>Send now</button>`}
+      ${running && html`<button class="btn btn-g btn-sm" title="Stop the reply and send this instead" onClick=${() => onInterrupt(item)}>Interrupt</button>`}
       <button class="ib" aria-label="Edit waiting message" title="Edit" onClick=${() => onEdit(item)}><${Icon} name="edit" size=${14} /></button>
       <button class="ib" aria-label="Remove waiting message" title="Remove" onClick=${() => onRemove(item)}><${Icon} name="close" size=${14} /></button>
     </div>`)}

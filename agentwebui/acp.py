@@ -292,12 +292,20 @@ def choices_of(option: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
+def _steers(result: Any) -> bool:
+    """Whether an agent's answer to `initialize` says that it has the `_session/steering` extension."""
+    meta = result.get("_meta") if isinstance(result, dict) else None
+    steering = meta.get("steering") if isinstance(meta, dict) else None
+    return isinstance(steering, dict) and steering.get("supported") is True
+
+
 class AgentProcess:
     def __init__(self, spec: Agent) -> None:
         self.spec = spec
         self.proc: asyncio.subprocess.Process | None = None
         self.rpc: Rpc | None = None
         self.capabilities: dict[str, Any] = {}
+        self.steers = False  # takes a message into a running reply
         self.sessions: dict[str, Session] = {}
         self.quota: dict[str, Any] | None = None
         self.quota_stale = False  # the snapshot is from an earlier connection, or the last read failed
@@ -351,6 +359,7 @@ class AgentProcess:
             self.capabilities = (result or {}).get("agentCapabilities") or {}
             if not isinstance(self.capabilities, dict):
                 self.capabilities = {}
+            self.steers = _steers(result)
             if self.capabilities.get("quota") is not None:
                 await self.refresh_quota()
             log.info("started agent %s (pid %s)", self.spec.id, self.proc.pid)
@@ -471,6 +480,17 @@ class AgentProcess:
         finally:
             session.turn = None
             self.last_used = time.monotonic()
+
+    async def steer(self, session_id: str, blocks: list[dict[str, Any]]) -> bool:
+        """Give the agent a message while it works, without stopping it. False when it didn't take it, such as
+        when its reply had just ended."""
+        assert self.rpc
+        try:
+            result = await self.rpc.request("_session/steering", {
+                "sessionId": session_id, "prompt": blocks, "_meta": {"steering": {"idleBehavior": "promptRequired"}}})
+        except (RpcError, TimeoutError) as exc:
+            raise AgentError(self._why(exc)) from None
+        return isinstance(result, dict) and result.get("outcome") == "injected"
 
     def cancel(self, session_id: str) -> None:
         if self.rpc:

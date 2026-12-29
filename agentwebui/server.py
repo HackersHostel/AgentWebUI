@@ -119,6 +119,8 @@ def create_app(settings: Settings) -> web.Application:
         web.get("/api/search", search),
         web.post("/api/chats/{id}/messages", send_message),
         web.delete("/api/chats/{id}/queue/{item}", unqueue_message),
+        web.post("/api/chats/{id}/queue/{item}/send", send_queued_now),
+        web.post("/api/chats/{id}/queue/{item}/interrupt", interrupt_with),
         web.post("/api/chats/{id}/retry", retry_reply),
         web.post("/api/chats/{id}/version", show_version),
         web.post("/api/chats/{id}/mode", set_mode),
@@ -787,6 +789,58 @@ async def unqueue_message(request: web.Request) -> web.Response:
     return web.json_response(item)
 
 
+async def send_queued_now(request: web.Request) -> web.Response:
+    """Give a waiting message to the agent while it works, instead of when its reply ends."""
+    chat = _chat_or_404(request)
+    app = request.app
+    queue = app[QUEUES].get(chat["id"], [])
+    item = next((i for i in queue if i["id"] == request.match_info["item"]), None)
+    if item is None:
+        return _error(404, "that message was already sent or removed")
+    turn = app[TURNS].get(chat["id"])
+    process = app[AGENTS].get(chat["target"]) if chat["kind"] == "agent" else None
+    session = process.sessions.get(chat["session_id"]) if process else None
+    if turn is None or turn.cancelled or process is None or not process.steers or session is None or session.turn is not turn:
+        return _error(409, "the agent can't take a message right now")
+    at = queue.index(item)
+    queue.remove(item)
+    turn.emit("queue", queued=list(queue))
+    blocks = _agent_blocks(app, process, session, chat, {"content": item["text"], "meta": {"files": item["files"]}})
+    problem = "the agent didn't take it"
+    try:
+        taken = await process.steer(chat["session_id"], blocks)
+    except AgentError as exc:
+        taken, problem = False, str(exc)
+    if taken:
+        turn.add_message(item["text"], item["files"])
+        return web.Response(status=204)
+    queue.insert(min(at, len(queue)), item)
+    if now := app[TURNS].get(chat["id"]):
+        now.emit("queue", queued=list(queue))
+    else:
+        _send_next(app, chat, hold=turn.cancelled and not turn.interrupted)
+    return _error(409, f"not sent yet: {problem}")
+
+
+async def interrupt_with(request: web.Request) -> web.Response:
+    """Stop the reply and send a waiting message right after it. The other waiting messages follow as usual."""
+    chat = _chat_or_404(request)
+    app = request.app
+    queue = app[QUEUES].get(chat["id"], [])
+    item = next((i for i in queue if i["id"] == request.match_info["item"]), None)
+    if item is None:
+        return _error(404, "that message was already sent or removed")
+    turn = app[TURNS].get(chat["id"])
+    if turn is None or turn.task is None:
+        return _error(409, "no reply is running")
+    queue.remove(item)
+    queue.insert(0, {**item, "held": False})
+    turn.interrupted = True
+    turn.emit("queue", queued=list(queue))
+    _stop(app, chat, turn)
+    return web.Response(status=202)
+
+
 def _send_next(app: web.Application, chat: dict[str, Any], hold: bool) -> bool:
     """Send the first waiting message, now that a reply ended. After a stop or an error (`hold`) none are sent: they
     were written for a reply that didn't finish, so they stay until you send them or take them back."""
@@ -922,17 +976,22 @@ async def cancel_chat(request: web.Request) -> web.Response:
     turn = request.app[TURNS].get(chat["id"])
     if turn is None or turn.task is None:
         return web.Response(status=204)
+    turn.interrupted = False
+    _stop(request.app, chat, turn)
+    return web.Response(status=202)
+
+
+def _stop(app: web.Application, chat: dict[str, Any], turn: Turn) -> None:
     turn.cancelled = True
     turn.cancel_questions()
-    process = request.app[AGENTS].get(chat["target"]) if chat["kind"] == "agent" else None
+    process = app[AGENTS].get(chat["target"]) if chat["kind"] == "agent" else None
     if process is None:
         turn.task.cancel()
     else:
         # ACP: ask the agent to stop and let it end the turn itself; stop waiting if it does not.
-        process.cancel(_store(request.app, chat["id"]).get_chat(chat["id"])["session_id"])  # type: ignore[index]
+        process.cancel(_store(app, chat["id"]).get_chat(chat["id"])["session_id"])  # type: ignore[index]
         task = turn.task
         asyncio.get_running_loop().call_later(CANCEL_GRACE, lambda: task.done() or task.cancel())
-    return web.Response(status=202)
 
 
 async def answer_permission(request: web.Request) -> web.Response:
@@ -1354,6 +1413,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
             if session.commands:
                 turn.emit("commands", commands=session.commands)
             meta["agent"] = process.spec.name
+            if process.steers:
+                turn.emit("steers")
             if label := _model_label(session):
                 meta["agent_model"] = label
             result = await process.prompt(session_id, session, turn, _agent_blocks(app, process, session, chat, message))
@@ -1383,7 +1444,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
         app[TURNS].pop(chat["id"], None)
         saved = next((m for m in store.messages(chat["id"]) if m["id"] == reply["id"]), reply)
         turn.emit("message", message=saved)
-        following = _send_next(app, chat, hold=turn.cancelled or "error" in meta or meta.get("stop_reason") == "cancelled")
+        following = _send_next(app, chat, hold=not turn.interrupted and (
+            turn.cancelled or "error" in meta or meta.get("stop_reason") == "cancelled"))
         if app[QUEUES].get(chat["id"]):
             turn.emit("queue", queued=list(app[QUEUES][chat["id"]]))
         turn.finish(following)
