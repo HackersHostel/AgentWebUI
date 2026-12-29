@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         log.warning("nothing to chat with yet: add a PROVIDER_* or AGENT_* entry to .env (see .env.example)")
     host = f"[{settings.host}]" if ":" in settings.host else settings.host
     web.run_app(create_app(settings), host=settings.host, port=settings.port, access_log=None,
-                print=lambda _: log.info("open http://%s:%d", host, settings.port))
+                print=lambda _: log.info("open http://%s:%d", host, settings.port), shutdown_timeout=3)
     return 0
 
 

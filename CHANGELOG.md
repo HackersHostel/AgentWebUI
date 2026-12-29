@@ -8,30 +8,47 @@ change settings or behavior, and its entry says how.
 
 ### Added
 
+- **Continue with another agent** in a chat's menu: a copy of the chat with the agent you pick, which gets the text of
+  the conversation with your first message there, as a record that asks for nothing and approves nothing.
 - `AGENT_<ID>_MODE`: new chats with that agent start in this mode (its id or name, e.g. "Accept all edits") instead of
   the agent's own default.
+- **Open** on a file a reply hands you: Markdown is shown rendered and any other text as it is, HTML included, with Copy
+  and Download.
 - Account quota from ACP agents: when an agent advertises `quota` (Codex does for ChatGPT subscriptions), the
   agent bar shows the remaining percentages and Context lists each meter with its reset time. The quota refreshes
   when the agent starts, when it reports an update, and after a reply. The last snapshot is kept across restarts
   and provider changes as a last-known value, so its reset time remains available while another provider is active.
   While the page is open and the agent is running, quota refreshes about once a minute even without a reply,
   including spend by other Codex sessions.
+- `AGENT_<ID>_LOGO`: an agent's own logo, from a file or an `https://` address. Pointing at an agent chat in the sidebar
+  also shows the agent's name.
 - A provider menu in the agent bar for agents whose `AGENT_<ID>_PROVIDER` command lists choices, such as Codex
   with multiple model providers. Switching restarts the agent and opens a new chat; existing chats keep their
   original provider.
+- Send messages while a reply is running: they wait above the message box, where you can edit or remove them, and are
+  sent in order when it ends, even with the page closed. After a stop or an error they are held until you send them.
+- **Send now** on a waiting message gives it to the agent while it works, without stopping it. It shows for agents that
+  announce the ACP `_session/steering` extension. **Interrupt** stops the reply and sends the message instead.
 - Docs for running it on your own computer (a model, an agent, where agents work, how to tell it started and how
   to update), how `.env` is read, what stops it from starting, setting up each agent, what `DATA_DIR` holds, what a
   backup leaves out, and how to restore one. The HTTP API, its events and embed-link signing are in `docs/API.md`,
   and the README shows screenshots again.
 - Docs for which models count as local: the engines that are recognised, how an address is classed,
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
+- The tab's icon shows the same **!** or **?** as the sidebar while any chat waits for you, so you see it from another tab.
 - Signed attestations for the published Docker images: `gh attestation verify` shows that this repository built them.
 
 ### Changed
 
+- The sidebar marks a chat that needs you with a symbol: **!** when an agent waits for your approval (a dot before), and
+  **?** when a reply asked you something with choices, until you answer or pick **Clear question** in the chat's menu.
+- A chat with a reply you haven't looked at yet is bold in the sidebar.
 - A reply's thinking and tool calls that follow each other fold into one block, closed until you open it. Text,
   plans and permission questions stay in view.
+- The sidebar can be made wider or narrower: drag its edge, or double-click it for the normal width.
 - A title you are typing in the sidebar stays when the chat list refreshes. Before, the old title replaced it.
+- A new agent chat takes the short title its agent gives it (Claude Code does), a few seconds into the first reply.
+  Before, it kept the first words of your message. A title you typed stays, and so does a first message of a few words.
 - The Python package, the command, the systemd service and the install script's paths are all named `agentwebui`:
   run `agentwebui` (and `agentwebui backup`), and the install script uses `/opt/agentwebui`, `/etc/agentwebui` and
   `/var/lib/agentwebui`. Browser settings, sign-ins and `.env` settings are unchanged. Docker setups need nothing: the
@@ -43,22 +60,31 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
   tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
 - When a login in front of the server ends, such as a proxy with single sign-on, the page renews it and keeps your
   place. Before, it asked for the PASSWORD from `.env`, which couldn't help.
+- A question with choices notifies you as waiting for you, also through `NOTIFY_WEBHOOK`. Before, it was announced as a
+  finished reply. The messages at the bottom of the page have the sidebar's **!** and **?**.
 - Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
   login cookie and got the login page.
+- A failed reply is announced as failed, in the page's messages, browser notifications and to screen readers. Before,
+  they said that it finished.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
 - An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
   current.
+- A permission request shows what the agent says the command is for, when it sends that (Claude Code and Hermes do).
+  The opened tool row keeps it above the command, instead of in the output's place until the command ends.
 - A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that
   anything was missing.
 - Switching to a chat whose reply is still running, or switching chats with the side panel open, no longer stops
   every chat from showing until a reload.
+- A restart keeps the text of a running reply, and the chat says that it was interrupted. Before, the reply was
+  gone without a trace when the server was killed before it had stopped, as Docker does after 10 seconds.
 
 ## [0.3.0] - 2026-10-25
 

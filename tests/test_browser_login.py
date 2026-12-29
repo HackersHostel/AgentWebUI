@@ -56,7 +56,7 @@ async def test_it_asks_first_when_something_would_be_lost_or_it_just_tried(page,
     await page.wait_for_selector("#composer")
     assert proxy["loads"] == 1
     proxy["ended"] = "401"
-    await show(page, chat)
+    await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)  # not show(): the chat can't load now
     await page.wait_for_selector(".login-ended")
     await page.wait_for_timeout(300)
     assert proxy["loads"] == 1  # not again within a minute

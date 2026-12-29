@@ -115,6 +115,31 @@ async def test_an_agent_asks_permission_writes_in_its_folder_and_answers(setting
     assert saved["agent"]["connected"] and saved["agent"]["modes"]["current"] == "ask"
 
 
+async def test_what_a_command_is_for_shows_before_you_allow_it_and_not_as_its_output():
+    from agentwebui.turns import Turn
+    turn = Turn("c")
+    text = lambda said: [{"type": "content", "content": {"type": "text", "text": said}}]  # noqa: E731
+    call = {"toolCallId": "t1", "title": "ls -a", "kind": "execute",
+            "rawInput": {"command": "ls -a", "description": "List all files"}, "content": text("List all files")}
+    turn.apply({"sessionUpdate": "tool_call", "status": "pending", **call})
+    tool = turn.parts[0]
+    assert (tool["input"], tool["description"], tool["output"]) == ("ls -a", "List all files", "")
+    for request in (call, {"toolCallId": "t1"}):  # with its own input, or only naming the call
+        asked = asyncio.create_task(turn.ask(request, [{"optionId": "yes", "name": "Yes", "kind": "allow_once"}]))
+        while not turn.questions:
+            await asyncio.sleep(0)
+        part = turn.parts[-1]
+        assert (part["input"], part["description"]) == ("ls -a", "List all files")
+        turn.answer(part["id"], "yes")
+        assert await asked == "yes"
+    turn.apply({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": text(".\n..")})
+    assert (tool["description"], tool["output"]) == ("List all files", ".\n..")
+    # Without a command, a description is just data.
+    turn.apply({"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "create_ticket", "kind": "other",
+                "rawInput": {"name": "Door", "description": "It squeaks"}})
+    assert "description" not in turn.parts[-1]
+
+
 async def test_a_permission_request_shows_the_whole_command():
     from agentwebui.turns import Turn
     turn = Turn("c")
@@ -806,6 +831,21 @@ async def test_a_brand_logo_replaces_the_logo_of_every_theme(settings_for, clien
     assert '<html lang="en" class="app" data-own-logo>' in await (await client.get("/")).text()
     assert (await (await client.get("/manifest.webmanifest")).json())["icons"] == [{"src": "/brand/logo", "sizes": "any", "type": "image/png"}]
     assert await (await client.get("/brand/logo")).read() == b"\x89PNG\r\n\x1a\n"
+
+
+async def test_an_agent_can_have_its_own_logo(settings_for, client_for, tmp_path):
+    logo = tmp_path / "robot.png"
+    logo.write_bytes(b"\x89PNG\r\n\x1a\n")
+    agent = settings_for().agents[0]
+    client = await client_for(replace(settings_for(), agents=(
+        replace(agent, id="own", logo=str(logo)), replace(agent, id="web", logo="https://example.com/robot.svg"),
+        replace(agent, id="gone", logo=str(tmp_path / "gone.svg")), replace(agent, id="plain"))))
+    logos = {a["id"]: a["logo"] for a in (await (await client.get("/api/config")).json())["agents"]}
+    assert logos == {"own": "/api/agents/own/logo", "web": "https://example.com/robot.svg", "gone": "", "plain": ""}
+    response = await client.get("/api/agents/own/logo")
+    assert response.status == 200 and response.content_type == "image/png" and await response.read() == logo.read_bytes()
+    for other in ("web", "gone", "plain", "nobody"):
+        assert (await client.get(f"/api/agents/{other}/logo")).status == 404
 
 
 async def test_the_browser_checks_client_files_after_an_update(settings_for, client_for):

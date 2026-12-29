@@ -131,9 +131,10 @@ export const drafts = {
 };
 
 let toastId = 0;
-export function toast(text, { action, onAction, ms } = {}) {
+// flag: 'wait' or 'question', for a chat that needs you: the same symbol as in the sidebar.
+export function toast(text, { action, onAction, ms, flag } = {}) {
   const id = ++toastId;
-  store.set((s) => ({ toasts: [...s.toasts, { id, text, action, onAction }] }));
+  store.set((s) => ({ toasts: [...s.toasts, { id, text, action, onAction, flag }] }));
   setTimeout(() => store.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), ms || (action ? 6000 : 4000));
 }
 
