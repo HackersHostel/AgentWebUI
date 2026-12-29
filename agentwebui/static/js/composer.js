@@ -4,7 +4,7 @@ import { Icon } from './icons.js';
 import { Logo, targetLogo, agentLogo, modelLogo } from './logos.js';
 import { Menu, MenuItem, MenuHead, MenuSep, useToggle } from './ui.js';
 import {
-  send, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, switchAgentProvider,
+  send, enqueue, unqueue, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, switchAgentProvider,
   upload, optionChoices, choiceName,
 } from './actions.js';
 import { Attachments } from './messages.js';
@@ -86,19 +86,38 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
 
   const submit = async () => {
     const message = text.trim();
-    if ((!message && !files.length) || running || !target || busy.length) return;
+    if ((!message && !files.length) || !target || busy.length) return;
     dictation.stop();
     const sent = files;
     setText('');
     setFiles([]);
     if (!chat) store.set({ draftText: '' });
-    const ok = await send(message, { target, cwd: isAgent ? cwd : undefined, files: sent, config: isAgent ? agentConfig : undefined, project, temporary });
+    const ok = running && chat ? await enqueue(chat.id, message, sent) : await send(message, { target, cwd: isAgent ? cwd : undefined, files: sent, config: isAgent ? agentConfig : undefined, project, temporary });
     if (!ok) {
       // You may be in another chat by now, where this composer can't show the message again.
       if (chat && !chat.temporary && !area.current) drafts.set(chat.id, message, sent);
       setText(message);
       setFiles(sent);
     }
+  };
+  const putBack = (item) => {
+    if (!area.current) { // another chat is open: keep it with this one's unsent text
+      const draft = drafts.get(chat.id);
+      drafts.set(chat.id, [item.text, draft.text].filter(Boolean).join('\n'), [...item.files, ...draft.files]);
+      return;
+    }
+    setText((t) => [item.text, t].filter(Boolean).join('\n'));
+    setFiles((f) => [...item.files, ...f]);
+    area.current.focus();
+  };
+  const takeBack = async (item) => {
+    const taken = await unqueue(chat.id, item.id);
+    if (taken) putBack(taken);
+  };
+  // `enqueue` names the chat, so the message goes there even if you opened another one meanwhile.
+  const sendHeld = async (item) => {
+    const taken = await unqueue(chat.id, item.id);
+    if (taken && !await enqueue(chat.id, taken.text, taken.files)) putBack(taken);
   };
   const onKey = (e) => {
     if (slash.length) {
@@ -122,8 +141,8 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   const name = info?.name || 'the model';
   const placeholder = dictation.listening ? 'Listening…'
     : big ? (temporary ? 'Ask anything. This chat won’t be saved.' : 'How can I help?')
-    : waiting ? 'Answer above, or reply in your own words…'
-    : running && isAgent ? 'Add to the task or redirect…'
+    : waiting ? 'Answer above. A message you send now waits for the reply to end…'
+    : running ? 'Type your next message. It waits for this reply to end…'
     : `Reply to ${name}…`;
   const pickTarget = () => openPicker({ value: target, onPick: onTarget, chat, tab: chat && isAgent ? 'agents' : undefined });
   const roots = config?.roots || [];
@@ -134,6 +153,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     onDragOver=${(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDragging(true); } }}
     onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); }} onDrop=${onDrop}>
     ${dragging && html`<div class="drop-hint"><${Icon} name="upload" size=${20} /><b>Drop files to attach</b><span>Up to ${config?.upload_mb || 25} MB each · images, PDFs, text and code</span></div>`}
+    ${chat?.queued?.length > 0 && html`<${Queue} items=${chat.queued} running=${running} onEdit=${takeBack} onSend=${sendHeld} onRemove=${(item) => unqueue(chat.id, item.id)} />`}
     ${isAgent && html`<${AgentBar} chat=${chat} info=${info} cwd=${cwd} onCwd=${onCwd} live=${live} onPick=${pickTarget} draft=${agentConfig} onDraft=${onAgentConfig} />`}
     ${(files.length > 0 || busy.length > 0) && html`<div style="padding: 10px 12px 0"><${Attachments} files=${files} busy=${busy} onRemove=${(id) => setFiles(files.filter((f) => f.id !== id))} /></div>`}
     ${slash.length > 0 && html`<div class="slash" role="listbox" aria-label="Commands">${slash.map((c, i) => html`<button key=${c.name} role="option" aria-selected=${i === hotCommand}
@@ -158,7 +178,8 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
       ${canDictate && !text.trim() && !files.length && !running && target && html`<button class="round-send voice-btn" aria-label="Voice mode" title="Voice mode" onClick=${startVoice}
         style=${big ? 'width: 34px; height: 34px' : ''}><${Icon} name="waveform" /></button>`}
       ${running
-        ? html`<button class="round-send" aria-label="Stop reply" title="Stop  Esc" onClick=${() => stop(chat.id)}><span class="stop"></span></button>`
+        ? html`<button class="round-send" aria-label="Stop reply" title="Stop  Esc" onClick=${() => stop(chat.id)}><span class="stop"></span></button>
+          ${(text.trim() || files.length > 0) && html`<button class="round-send" aria-label="Send after this reply" title="Send after this reply  ↵" disabled=${busy.length > 0} onClick=${submit}><${Icon} name="send" /></button>`}`
         : (text.trim() || files.length || !canDictate || !target) && html`<button class="round-send" aria-label="Send" title="Send  ↵" disabled=${(!text.trim() && !files.length) || !target || busy.length > 0} onClick=${submit}
             style=${big ? 'width: 34px; height: 34px' : ''}><${Icon} name="send" /></button>`}
     </div>
@@ -176,6 +197,23 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
       <${MenuItem} icon="plus" onClick=${() => store.set({ overlay: { type: 'project' } })}>New project…<//>
     <//>`}
   </div>`;
+}
+
+// Messages waiting for the reply to end. After a stop or an error they stay here until you send them or take them back.
+function Queue({ items, running, onEdit, onSend, onRemove }) {
+  // Held messages stay held while a later reply runs, so the list can have both kinds.
+  const groups = [['Not sent, because the reply before it stopped', items.filter((i) => i.held)],
+    ['Sent when this reply ends', items.filter((i) => !i.held)]].filter(([, list]) => list.length);
+  return html`<div class="queue">${groups.map(([label, list]) => html`<div role="list" aria-label=${label} key=${label}>
+    <div class="queue-head">${label}</div>
+    ${list.map((item) => html`<div class="queue-item" role="listitem" key=${item.id}>
+      <span class="queue-text" title=${item.text}>${item.text || item.files.map((f) => f.name).join(', ')}</span>
+      ${item.text && item.files.length > 0 && html`<span class="meta">${item.files.length === 1 ? '1 file' : `${item.files.length} files`}</span>`}
+      ${!running && html`<button class="btn btn-g btn-sm" onClick=${() => onSend(item)}>Send</button>`}
+      <button class="ib" aria-label="Edit waiting message" title="Edit" onClick=${() => onEdit(item)}><${Icon} name="edit" size=${14} /></button>
+      <button class="ib" aria-label="Remove waiting message" title="Remove" onClick=${() => onRemove(item)}><${Icon} name="close" size=${14} /></button>
+    </div>`)}
+  </div>`)}</div>`;
 }
 
 // What the model menu lists: the chat's live options, or for a new chat the agent's cached ones with the draft

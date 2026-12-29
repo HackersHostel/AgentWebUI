@@ -79,7 +79,7 @@ an empty `providers` array and an `error` message.
 
 | Route | What it does |
 |---|---|
-| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running` and `waiting` |
+| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting` and `queued` (the messages waiting for its reply to end) |
 | `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary"}`. `201` |
 | `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state |
 | `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, `unread`, or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
@@ -96,7 +96,8 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 
 | Route | What it does |
 |---|---|
-| `POST /api/chats/{id}/messages` | Send `{"text", "files": [<file ids>], "edit": <message id>}`. The response is the reply, as events. `edit` makes it a new version of that message (model chats only). |
+| `POST /api/chats/{id}/messages` | Send `{"text", "files": [<file ids>], "edit": <message id>}`. The response is the reply, as events. `edit` makes it a new version of that message (model chats only). `409` while a reply runs, unless `"queue": true`: the message then waits and is sent when that reply ends, and the response is `{"queued": [{"id", "text", "files", "held"}]}`. |
+| `DELETE /api/chats/{id}/queue/{item}` | Take a waiting message back. The response is the message, or `404` when it was already sent |
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
 | `POST /api/chats/{id}/cancel` | Stop the reply. `202`, or `204` when none is running |
@@ -175,7 +176,7 @@ data: {"type": "delta", "text": "Want me to draft the changelog?"}
 
 data: {"type": "message", "message": {"id": 2, "chat_id": "3ccac7dfaf5addab", "role": "assistant", "content": "Here is a short plan for the release:\n\n1. **Freeze** `main` on Thursday.\nWant me to draft the changelog?", "parts": [{"type": "thought", "text": "The user wants release steps.", "seconds": 0.1}, {"type": "text", "text": "Here is a short plan …"}], "meta": {"model": "openai/gpt-4.1", "finish": "stop", "usage": {"prompt_tokens": 12, "completion_tokens": 48}, "seconds": 0.41}, "created_at": 1792923020.55, "parent": 1, "siblings": [2]}}
 
-data: {"type": "end"}
+data: {"type": "end", "next": false}
 ```
 
 An agent's reply adds its plan, tool calls and a permission question (shortened):
@@ -211,7 +212,8 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `notice` | `text`: something worth knowing, such as the agent having restarted | Any time |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |
 | `message` | `message`: the reply as saved, with its `parts` and `meta` | Last but one, always |
-| `end` | nothing | Last, always |
+| `queue` | `queued`: every message still waiting. `held` is true for those that a stop or an error kept from being sent | When that list changes, and at the end if any are left |
+| `end` | `next`: true when a waiting message was sent, so another reply is running already | Last, always |
 
 A saved message has `id`, `chat_id`, `role` (`user` or `assistant`), `content` (the text), `parts`, `meta`,
 `created_at`, `parent` (the message it follows) and `siblings` (the ids of its other versions). A reply's `parts`

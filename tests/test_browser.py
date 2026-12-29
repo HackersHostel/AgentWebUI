@@ -2,6 +2,7 @@
 Skipped without Playwright: `pip install -e '.[dev,browser]' && playwright install chromium`."""
 from __future__ import annotations
 
+import asyncio
 import sys
 from dataclasses import replace
 
@@ -236,3 +237,56 @@ async def test_leaving_and_reopening_a_chat_that_is_still_running(page):
     await page.wait_for_selector("[aria-label='Stop reply']")
     await show(page, done)
     await page.wait_for_selector(".msg-ai >> text=one fish")
+
+
+async def hold_a_message(page, chat: str) -> None:
+    """Send "one", queue "two" behind it, and stop the reply, so that "two" is held."""
+    await show(page, chat)
+    await page.wait_for_selector(".msg-ai", state="detached")
+    await say(page, "one")
+    await page.wait_for_selector(".msg-ai >> text=Working")
+    await say(page, "two")
+    await page.wait_for_selector("text=Sent when this reply ends")
+    await page.click("[aria-label='Stop reply']")
+    await page.wait_for_selector("text=Not sent, because the reply before it stopped")
+
+
+async def test_a_held_message_is_not_shown_as_waiting(page):
+    await hold_a_message(page, await new_chat(page, "slow"))
+    await say(page, "three")
+    await page.wait_for_selector("[aria-label='Stop reply']")
+    assert await page.locator(".queue-head").all_inner_texts() == ["Not sent, because the reply before it stopped"]
+    await say(page, "four")
+    await page.wait_for_selector("text=Sent when this reply ends")
+    assert await page.get_by_role("list", name="Not sent").locator(".queue-text").all_inner_texts() == ["two"]
+    assert await page.get_by_role("list", name="Sent when").locator(".queue-text").all_inner_texts() == ["four"]
+
+
+@pytest.mark.parametrize("button", ["Send", "Edit"])
+async def test_a_held_message_stays_with_its_chat_when_you_switch(page, button):
+    other, held = await new_chat(page, "echo"), await new_chat(page, "slow")
+    await hold_a_message(page, held)
+    taken = asyncio.Event()
+
+    async def wait(route):  # the server's answer comes only after the other chat is open
+        await taken.wait()
+        await route.continue_()
+
+    await page.route("**/queue/*", wait)
+    await page.locator(".queue-item").get_by_role("button", name=button).click()
+    await show(page, other)
+    await page.wait_for_selector(".queue", state="detached")
+    await page.wait_for_selector("#composer")
+    async with page.expect_response("**/queue/*"):
+        taken.set()
+    if button == "Send":
+        await page.wait_for_function("async id => (await (await fetch(`/api/chats/${id}`)).json()).running", arg=held)
+    else:
+        await page.wait_for_function("id => (sessionStorage.getItem(`awl.draft.${id}`) || '').includes('two')", arg=held)
+    messages = (await (await page.request.get(f"{page.url.split('#')[0]}api/chats/{other}")).json())["messages"]
+    assert messages == [] and await page.input_value("#composer") == ""
+    await show(page, held)
+    if button == "Send":
+        await page.wait_for_selector(".bubble >> text=two")
+    else:
+        await page.wait_for_function("() => document.querySelector('#composer')?.value === 'two'")
