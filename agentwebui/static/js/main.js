@@ -121,11 +121,13 @@ function App() {
     window.addEventListener('keydown', onKey);
     const online = () => { store.set({ offline: false }); loadChats(); };
     const offline = () => store.set({ offline: true });
+    const back = () => { if (store.get().signedIn && !document.hidden) loadChats(); }; // the open chat is read now
+    document.addEventListener('visibilitychange', back);
     window.addEventListener('online', online);
     window.addEventListener('offline', offline);
     const poll = setInterval(() => { if (store.get().signedIn && !document.hidden) loadChats(); }, 15000);
     const quotaPoll = setInterval(() => { if (store.get().signedIn && !document.hidden) refreshKnownQuotas(); }, 60000);
-    return () => { window.removeEventListener('keydown', onKey); clearInterval(poll); clearInterval(quotaPoll); };
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', back); clearInterval(poll); clearInterval(quotaPoll); };
   }, []);
   if (bootError) return html`<${SystemState} kind="error" detail=${bootError} />`;
   if (signedIn === false) return html`<${SignIn} /><${Toasts} />`;

@@ -71,10 +71,12 @@ COLUMNS = {
     "chats": [("config", "TEXT NOT NULL DEFAULT '{}'"), ("pinned", "INTEGER NOT NULL DEFAULT 0"),
               ("archived", "INTEGER NOT NULL DEFAULT 0"), ("project_id", "TEXT NOT NULL DEFAULT ''"),
               ("leaf", "INTEGER NOT NULL DEFAULT 0"),
-              ("asks", "INTEGER NOT NULL DEFAULT 0")],
+              ("asks", "INTEGER NOT NULL DEFAULT 0"),
+              ("unread", "INTEGER NOT NULL DEFAULT 0")],
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
 }
-CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks")
+CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
+               "unread")
 
 
 class Store:
@@ -307,7 +309,7 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
     if "config" in chat:
         chat["config"] = json.loads(chat["config"] or "{}")
-    for key in ("pinned", "archived", "asks"):
+    for key in ("pinned", "archived", "asks", "unread"):
         if key in chat:
             chat[key] = bool(chat[key])
     return chat

@@ -64,6 +64,23 @@ async def test_a_question_is_flagged_until_you_answer_or_clear_it(page):
     await page.wait_for_selector(".flag.question", state="detached")
 
 
+async def test_a_reply_is_unread_until_you_look_at_it(page):
+    seen, missed = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, seen)
+    await page.wait_for_selector(".composer:not(.big)")
+    await say(page, "one fish")
+    await page.wait_for_selector(".msg-ai >> text=one fish")
+    await page.request.post(f"{page.url.split('#')[0]}api/chats/{missed}/messages", data={"text": "two fish"})
+    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")  # back in the tab
+    await page.wait_for_selector(".nav .unread >> text=two fish")
+    assert await page.locator(".nav .unread").count() == 1
+    await show(page, missed)
+    await page.wait_for_selector(".nav .unread", state="detached")
+    await page.reload()
+    await page.wait_for_selector(".row-wrap >> text=two fish")
+    assert await page.locator(".nav .unread").count() == 0
+
+
 async def show(page, chat: str) -> None:
     await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
 

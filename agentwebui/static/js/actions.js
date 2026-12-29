@@ -23,9 +23,18 @@ export function followChecks(config, tries = 0) {
   }, 1000);
 }
 
+// A reply counts as read once its chat is on screen in a tab you can see.
+const onScreen = () => (!document.hidden && store.get().route.name === 'chat' ? store.get().route.id : null);
+function read(chat) {
+  if (!chat?.unread) return;
+  chat.unread = false;
+  api(`/api/chats/${chat.id}`, { method: 'PATCH', body: { unread: false } }).catch(() => { /* the next look tries again */ });
+}
+
 export async function loadChats() {
   try {
     const chats = await api('/api/chats');
+    read(chats.find((c) => c.id === onScreen()));
     const chat = store.get().chat;
     const fresh = chat && chats.find((c) => c.id === chat.id);
     const patch = fresh && (fresh.title !== chat.title || fresh.pinned !== chat.pinned || fresh.archived !== chat.archived || fresh.project_id !== chat.project_id)
@@ -112,6 +121,10 @@ export async function openChat(id) {
   try {
     const chat = await api(`/api/chats/${id}`);
     if (store.get().route.id !== id) return;
+    if (chat.unread && onScreen() === id) {
+      read(chat);
+      store.set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, unread: false } : c)) }));
+    }
     store.set({ chat });
     if (chat.running && !store.get().live[id]?.following) {
       setLive(id, { running: true, parts: [], following: true });

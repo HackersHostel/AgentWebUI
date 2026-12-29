@@ -31,6 +31,7 @@ change settings or behavior, and its entry says how.
 
 - The sidebar marks a chat that needs you with a symbol: **!** when an agent waits for your approval (a dot before), and
   **?** when a reply asked you something with choices, until you answer or pick **Clear question** in the chat's menu.
+- A chat with a reply you haven't looked at yet is bold in the sidebar.
 - A reply's thinking and tool calls that follow each other fold into one block, closed until you open it. Text,
   plans and permission questions stay in view.
 - A title you are typing in the sidebar stays when the chat list refreshes. Before, the old title replaced it.

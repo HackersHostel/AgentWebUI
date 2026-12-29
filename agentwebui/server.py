@@ -621,6 +621,8 @@ async def update_chat(request: web.Request) -> web.Response:
             fields[flag] = 1 if body[flag] else 0
     if body.get("asks") is False:  # the person doesn't want to answer
         fields["asks"] = 0
+    if "unread" in body:
+        fields["unread"] = 1 if body["unread"] else 0
     if "project_id" in body:
         project_id = str(body["project_id"] or "")
         if project_id and request.app[STORE].get_project(project_id) is None:
@@ -1277,6 +1279,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
         meta["seconds"] = turn.seconds
         reply = store.add_message(chat["id"], "assistant", turn.text, turn.parts, meta, parent=message["id"])
         store.update_chat(chat["id"], touch=False, asks=int(_asks(turn.text)))
+        if not turn.cancelled:  # who stopped it was looking at it
+            store.update_chat(chat["id"], touch=False, unread=1)
         app[TURNS].pop(chat["id"], None)
         saved = next((m for m in store.messages(chat["id"]) if m["id"] == reply["id"]), reply)
         turn.emit("message", message=saved)
