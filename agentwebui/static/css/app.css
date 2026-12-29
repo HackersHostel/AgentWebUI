@@ -202,6 +202,7 @@ a.crumb-root:hover { background: var(--bg-hover); color: var(--tx); }
 .picker-foot a { margin-left: auto; color: var(--tx-2); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .picker-foot a:hover { color: var(--tx); }
 .picker-detail { flex: 0 0 280px; display: flex; flex-direction: column; gap: 18px; padding: 20px; background: var(--bg-raised); }
+.picker-about { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
 
 /* command palette */
 .pal-search { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--line); }

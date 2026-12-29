@@ -60,6 +60,7 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- The model picker's buttons stay in view when an agent lists many models. Before, they were cut off.
 - The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
   tab is closed. Before, they were lost.
