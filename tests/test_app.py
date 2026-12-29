@@ -115,6 +115,31 @@ async def test_an_agent_asks_permission_writes_in_its_folder_and_answers(setting
     assert saved["agent"]["connected"] and saved["agent"]["modes"]["current"] == "ask"
 
 
+async def test_what_a_command_is_for_shows_before_you_allow_it_and_not_as_its_output():
+    from agentwebui.turns import Turn
+    turn = Turn("c")
+    text = lambda said: [{"type": "content", "content": {"type": "text", "text": said}}]  # noqa: E731
+    call = {"toolCallId": "t1", "title": "ls -a", "kind": "execute",
+            "rawInput": {"command": "ls -a", "description": "List all files"}, "content": text("List all files")}
+    turn.apply({"sessionUpdate": "tool_call", "status": "pending", **call})
+    tool = turn.parts[0]
+    assert (tool["input"], tool["description"], tool["output"]) == ("ls -a", "List all files", "")
+    for request in (call, {"toolCallId": "t1"}):  # with its own input, or only naming the call
+        asked = asyncio.create_task(turn.ask(request, [{"optionId": "yes", "name": "Yes", "kind": "allow_once"}]))
+        while not turn.questions:
+            await asyncio.sleep(0)
+        part = turn.parts[-1]
+        assert (part["input"], part["description"]) == ("ls -a", "List all files")
+        turn.answer(part["id"], "yes")
+        assert await asked == "yes"
+    turn.apply({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": text(".\n..")})
+    assert (tool["description"], tool["output"]) == ("List all files", ".\n..")
+    # Without a command, a description is just data.
+    turn.apply({"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "create_ticket", "kind": "other",
+                "rawInput": {"name": "Door", "description": "It squeaks"}})
+    assert "description" not in turn.parts[-1]
+
+
 async def test_a_permission_request_shows_the_whole_command():
     from agentwebui.turns import Turn
     turn = Turn("c")

@@ -161,6 +161,8 @@ class Turn:
         if part is None:
             part = self._add({"type": "tool", "id": call_id, "title": "", "kind": "", "status": "pending",
                               "input": "", "locations": [], "output": "", "diffs": []})
+        if described := _description(update.get("rawInput")):
+            part["description"] = described
         for field in ("title", "kind", "status"):
             if isinstance(update.get(field), str) and update[field]:
                 part[field] = update[field]
@@ -186,6 +188,8 @@ class Turn:
                             and not part.get("media_done"):
                         self.add_media(inner)
             part["output"] = "\n".join(t for t in texts if t)
+            if part["output"] == part.get("description") and part["status"] not in ("completed", "failed"):
+                part["output"] = ""  # some agents send the description here until there is output
             part["diffs"] = diffs
         elif isinstance(update.get("rawOutput"), (str, dict, list)) and not part["output"]:
             part["output"] = summarize(update["rawOutput"], 4000)
@@ -203,6 +207,7 @@ class Turn:
         tool = next((p for p in self.parts if p.get("type") == "tool" and p["id"] == tool_call.get("toolCallId")), {})
         part = self._add({
             "type": "permission", "id": question_id, "state": "waiting",
+            "description": _description(tool_call.get("rawInput")) or tool.get("description", ""),
             "title": str(tool_call.get("title") or tool.get("title") or "The agent wants to act"),
             "kind": str(tool_call.get("kind") or tool.get("kind") or ""),
             "input": summarize(tool_call["rawInput"], WHOLE_INPUT) if "rawInput" in tool_call
@@ -256,6 +261,13 @@ def summarize(value: Any, limit: int = 600) -> str:
         return json.dumps(value, ensure_ascii=False)[:limit]
     except (TypeError, ValueError):
         return str(value)[:limit]
+
+
+def _description(value: Any) -> str:
+    """What the agent says a command is for, when its input has that next to the command. In the input of other
+    tools, a description can be anything, such as the text of a ticket."""
+    text = value.get("description") if isinstance(value, dict) and ("command" in value or "cmd" in value) else None
+    return text.strip()[:600] if isinstance(text, str) else ""
 
 
 def _name_of(uri: Any) -> str:
