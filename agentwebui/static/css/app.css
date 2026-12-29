@@ -221,6 +221,9 @@ a.crumb-root:hover { background: var(--bg-hover); color: var(--tx); }
 .state-center .big { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .state-center .sub { font-size: 13.5px; color: var(--tx-3); max-width: 340px; }
 .banner { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; padding: 6px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
+/* Over everything: until you sign in again, nothing on the page works. */
+.banner.login-ended { position: fixed; inset: 0 0 auto; z-index: 200; background: var(--bg-elev); }
+.banner.login-ended .i { color: var(--warn); }
 .banner.warn { background: var(--warn-soft); }
 .banner.warn .i { color: var(--warn); }
 
