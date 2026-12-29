@@ -44,7 +44,7 @@ async def test_an_embed_link_signs_in_once(settings_for, client_for):
     client = await client_for(settings_for(password="secret", embed_secret=SECRET, frame_ancestors=(DASHBOARD,)))
     token = embed_link_token(SECRET)
     first = await client.get(f"/embed?token={token}", allow_redirects=False)
-    assert first.status == 302 and first.headers["Location"] == "/"
+    assert first.status == 302 and first.headers["Location"] == "./"
     cookie = first.cookies["awl_session"]
     assert cookie["samesite"] == "None" and cookie["secure"]
     # Secure cookies don't travel over the test's plain HTTP, so hand it back the way a browser on HTTPS would.

@@ -43,6 +43,8 @@ change settings or behavior, and its entry says how.
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
 - The tab's icon shows the same **!** or **?** as the sidebar while any chat waits for you, so you see it from another tab.
 - Signed attestations for the published Docker images: `gh attestation verify` shows that this repository built them.
+- A proxy can serve AgentWebUI under a path, such as `https://example.com/agents/`: the page asks for everything
+  relative to its own address.
 
 ### Changed
 

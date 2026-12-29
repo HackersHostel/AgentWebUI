@@ -273,7 +273,7 @@ async def embed(request: web.Request) -> web.Response:
     if expires < now or expires > now + EMBED_MAX_AGE or nonce in used:
         return _error(401, "this link has expired; open the chat again")
     used[nonce] = expires
-    response = web.Response(status=302, headers={"Location": "/", "Cache-Control": "no-store"})
+    response = web.Response(status=302, headers={"Location": "./", "Cache-Control": "no-store"})
     response.set_cookie(COOKIE, request.app[TOKEN], max_age=60 * 60 * 24 * 30, **_cookie_options(request))
     return response
 
@@ -357,7 +357,7 @@ async def index(request: web.Request) -> web.Response:
     page = page.replace("<title>AgentWebUI</title>", f"<title>{_html(settings.brand_name)}</title>")
     if settings.brand_logo:
         page = page.replace('<html lang="en" class="app">', '<html lang="en" class="app" data-own-logo>')
-    page = page.replace('"/assets/', f'"/assets/{request.app[ASSETS]}/')
+    page = page.replace('"assets/', f'"assets/{request.app[ASSETS]}/')
     return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
@@ -368,13 +368,13 @@ def _html(text: str) -> str:
 async def manifest(request: web.Request) -> web.Response:
     """Lets a phone or desktop install the VPS address as an app, under the brand's name and logo."""
     settings = request.app[SETTINGS]
-    icons = [{"src": "/brand/logo", "sizes": "any", "type": _logo_type(settings)}] if settings.brand_logo else [
-        {"src": "/assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png"},
-        {"src": "/assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png"},
-        {"src": "/assets/brand/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
-        {"src": "/brand/logo", "sizes": "any", "type": "image/svg+xml"}]
+    icons = [{"src": "brand/logo", "sizes": "any", "type": _logo_type(settings)}] if settings.brand_logo else [
+        {"src": "assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png"},
+        {"src": "assets/brand/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        {"src": "brand/logo", "sizes": "any", "type": "image/svg+xml"}]
     return web.json_response({
-        "name": settings.brand_name, "short_name": settings.brand_name[:12], "start_url": "/", "display": "standalone",
+        "name": settings.brand_name, "short_name": settings.brand_name[:12], "start_url": "./", "display": "standalone",
         "background_color": "#111114", "theme_color": "#111114", "icons": icons},
         content_type="application/manifest+json")
 
@@ -460,7 +460,7 @@ async def config(request: web.Request) -> web.Response:
         "rich_replies": settings.rich_replies,
         "upload_mb": settings.upload_mb,
         "webhook": bool(settings.notify_webhook),
-        "brand": {"name": settings.brand_name, "logo": "/brand/logo", "greeting": settings.brand_greeting,
+        "brand": {"name": settings.brand_name, "logo": "brand/logo", "greeting": settings.brand_greeting,
                   "accent": settings.brand_accent, "theme": settings.brand_theme},
         "lock_model": settings.lock_model,
         "lock_folder": settings.lock_folder,
@@ -485,12 +485,12 @@ def _agent_logo(agent: Agent) -> str:
     if not Path(os.path.expanduser(agent.logo)).is_file():
         log.warning("AGENT_%s_LOGO: no file at %s", agent.id.upper(), agent.logo)
         return ""
-    return f"/api/agents/{agent.id}/logo"
+    return f"api/agents/{agent.id}/logo"  # relative to the page, which a proxy may serve under a path
 
 
 async def agent_logo(request: web.Request) -> web.StreamResponse:
     agent = request.app[SETTINGS].agent(request.match_info["id"])
-    if agent is None or _agent_logo(agent) != request.path:
+    if agent is None or "/" + _agent_logo(agent) != request.path:
         return _error(404, "this agent has no logo file")
     return web.FileResponse(Path(os.path.expanduser(agent.logo)), headers={"Cache-Control": "max-age=3600"})
 

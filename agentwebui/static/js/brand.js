@@ -30,7 +30,7 @@ function draw(tile, small) {
 
 // small: the favicon version, drawn for 20 px and under.
 export function logoUrl(p, small = false) {
-  if (OWN) return '/brand/logo';
+  if (OWN) return 'brand/logo';
   const i = ink(p);
   if (i === 'hc') return asset('glyph-light.svg');
   return INKS.has(i) ? asset(`${small ? 'favicon' : 'mark'}-${i}.svg`) : draw(i, small);
@@ -48,7 +48,7 @@ export function BrandLogo({ size, alt = '', style = '' }) {
 function setIcons(p) {
   if (!p) return;
   const i = ink(p), tile = i === 'hc' ? '#000000' : i;
-  tabIcon(OWN ? '/brand/logo' : INKS.has(tile) ? asset(`favicon-${tile}.svg`) : draw(tile, true));
+  tabIcon(OWN ? 'brand/logo' : INKS.has(tile) ? asset(`favicon-${tile}.svg`) : draw(tile, true));
   if (OWN) return;
   document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href', asset(`apple-${INKS.has(tile) ? tile : 'violet'}.png`));
 }

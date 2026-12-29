@@ -6,7 +6,9 @@ import asyncio
 import sys
 from dataclasses import replace
 
+import aiohttp
 import pytest
+from aiohttp import web
 
 from agentwebui.acp import AgentError, AgentProcess
 from agentwebui.config import Agent
@@ -111,6 +113,49 @@ async def new_chat(page, agent: str) -> str:
 
 
 PICK = 'Which one?\n```choices\n{"question": "Which one?", "options": ["A", "B"]}\n```'
+
+
+async def test_a_proxy_can_serve_the_page_under_a_path(settings_for, aiohttp_server, tmp_path):
+    logo = tmp_path / "logo.svg"
+    logo.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>')
+    agent = Agent("echo", "Echo", ("env", "FAKE_MODE=echo", sys.executable, FAKE_AGENT), str(tmp_path), logo=str(logo))
+    server = await aiohttp_server(create_app(replace(settings_for(), agents=(agent,), brand_logo=str(logo))))
+    outside: list[str] = []
+    refused: set[str] = set()
+
+    async def forward(request):
+        if not request.path.startswith("/agents/"):
+            outside.append(request.path)
+            return web.Response(status=404)
+        if request.path in refused:
+            return web.Response(status=401)
+        async with aiohttp.ClientSession(auto_decompress=False) as http, http.request(
+                request.method, server.make_url(request.path_qs.removeprefix("/agents")), data=await request.read(),
+                headers={k: v for k, v in request.headers.items() if k != "Accept-Encoding"}) as answer:
+            response = web.StreamResponse(status=answer.status, headers={
+                k: v for k, v in answer.headers.items() if k not in ("Transfer-Encoding", "Content-Length")})
+            await response.prepare(request)
+            async for piece in answer.content.iter_any():
+                await response.write(piece)
+            return response
+
+    proxy = web.Application()
+    proxy.router.add_route("*", "/{path:.*}", forward)
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch()
+        page = await browser.new_page()
+        page.set_default_timeout(10_000)
+        await page.goto(str((await aiohttp_server(proxy)).make_url("/agents/")))
+        await page.wait_for_selector("#composer")
+        await show(page, await new_chat(page, "echo"))
+        await say(page, "hello")
+        await page.wait_for_selector(".msg-ai >> text=You said: hello")
+        await page.wait_for_function("[...document.images].length && [...document.images].every(i => i.complete && i.naturalWidth)")
+        refused.add("/agents/api/chats")
+        async with page.expect_response("**/api/session"):  # the page asks whether the proxy's login has ended
+            await page.evaluate("window.dispatchEvent(new Event('online'))")
+        await browser.close()
+    assert outside == []
 
 
 async def test_a_question_in_another_chat_pops_up_as_a_question(page):
