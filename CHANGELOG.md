@@ -33,6 +33,8 @@ change settings or behavior, and its entry says how.
 
 ### Changed
 
+- The sidebar marks a chat that needs you with a symbol: **!** when an agent waits for your approval (a dot before), and
+  **?** when a reply asked you something with choices, until you answer or pick **Clear question** in the chat's menu.
 - A reply's thinking and tool calls that follow each other fold into one block, closed until you open it. Text,
   plans and permission questions stay in view.
 - The sidebar can be made wider or narrower: drag its edge, or double-click it for the normal width.
@@ -54,6 +56,8 @@ change settings or behavior, and its entry says how.
   tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
+- A question with choices notifies you as waiting for you, also through `NOTIFY_WEBHOOK`. Before, it was announced as a
+  finished reply. The messages at the bottom of the page have the sidebar's **!** and **?**.
 - Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
   login cookie and got the login page.
 - A failed reply is announced as failed, in the page's messages, browser notifications and to screen readers. Before,

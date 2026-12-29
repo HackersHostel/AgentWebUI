@@ -7,6 +7,7 @@ import { BrandLogo } from './brand.js';
 import { Menu, MenuItem, MenuSep, confirm, useToggle } from './ui.js';
 import { renameChat, deleteChat, openPalette, openPicker, toggleSidebar, newChat, pinChat, archiveChat, cloneChat, exportChat } from './actions.js';
 import { startInProject } from './projects.js';
+import { updateChat } from './actions.js';
 
 export function Sidebar({ drawer = false }) {
   const { chats, route, config, live, projects } = useStore((s) => ({ chats: s.chats, route: s.route, config: s.config, live: s.live, projects: s.projects }));
@@ -120,13 +121,15 @@ function ChatRow({ chat, on, live, go }) {
       <span class="row-mark"><${Logo} name=${targetLogo(`${chat.kind}:${chat.target}`, store.get().config)} size=${14} icon=${chat.kind === 'agent' ? 'agent' : 'chat'} /></span>
       <span class="t">${chat.title || 'New chat'}</span>
       ${waiting
-        ? html`<span class="dot" title="Waiting for you" style="background: var(--warn)"></span>`
-        : running && html`<span class="dot" title="Replying" style="background: var(--ac-tx)"></span>`}
+        ? html`<span class="flag wait" role="img" aria-label="Needs your approval" title="Needs your approval">!</span>`
+        : running ? html`<span class="dot" title="Replying" style="background: var(--ac-tx)"></span>`
+        : chat.asks && html`<span class="flag question" role="img" aria-label="Asked you a question" title="Asked you a question">?</span>`}
     </a>
     <button class="row-more" ref=${menu.ref} aria-label=${`Actions for ${chat.title || 'New chat'}`} aria-haspopup="menu"
       aria-expanded=${menu.open} onClick=${menu.toggle}><${Icon} name="more" size=${14} /></button>
     ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Chat actions" width=${210}>
       <${MenuItem} icon="edit" onClick=${() => { setDraft(chat.title || ''); setRenaming(true); }}>Rename<//>
+      ${chat.asks && !running && html`<${MenuItem} icon="check" onClick=${() => updateChat(chat.id, { asks: false })}>Clear question<//>`}
       <${MenuItem} icon="pin" onClick=${() => pinChat(chat.id, !chat.pinned)}>${chat.pinned ? 'Unpin' : 'Pin'}<//>
       <${MenuItem} icon="layers" onClick=${() => store.set({ overlay: { type: 'move', chat } })}>Move to project…<//>
       <${MenuItem} icon="clone" onClick=${() => cloneChat(chat.id)}>Clone<//>

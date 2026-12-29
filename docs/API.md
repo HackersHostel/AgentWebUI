@@ -82,10 +82,15 @@ an empty `providers` array and an `error` message.
 | `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running` and `waiting` |
 | `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary"}`. `201` |
 | `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state |
-| `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
+| `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
 | `DELETE /api/chats/{id}` | Delete it and its files. `409` while a reply runs. `204` |
 | `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. `201` |
 | `GET /api/search?q=` | Chats whose title or messages match |
+
+In a chat, `waiting` means that an agent needs your approval, and `asks` that the last reply has a question with
+choices nobody answered yet.
+
+A reply with such a question has `asks` in its `meta`, also after it was answered.
 
 ### Replies
 

@@ -512,13 +512,19 @@ function notifyWaiting(id) {
   const prefs = store.get().chatPrefs || {};
   if (!prefs.notifyWaiting) return;
   notify('Waiting for you', `${chatTitle(id)} needs your answer.`, id);
-  if (prefs.inApp && !document.hidden && store.get().chat?.id !== id) toast(`${chatTitle(id)} is waiting for you.`, { action: 'Open', onAction: () => navigate(`#/c/${id}`) });
+  if (prefs.inApp && !document.hidden && store.get().chat?.id !== id) toast(`${chatTitle(id)} is waiting for you.`, { flag: 'wait', action: 'Open', onAction: () => navigate(`#/c/${id}`) });
 }
 function notifyDone(id, live) {
   // The saved reply has the error: by now it is gone from live, so that the page doesn't show it twice.
   live = { ...live, error: live.error || live.lastReply?.meta?.error };
   const prefs = store.get().chatPrefs || {};
   const failed = !!live.error;
+  if (!failed && !live.running && live.lastReply?.meta?.asks) {
+    if (!prefs.notifyWaiting) return;
+    notify('Waiting for you', `${chatTitle(id)} asked you a question.`, id);
+    if (prefs.inApp && !document.hidden && elsewhere(id)) toast(`${chatTitle(id)} asked you a question.`, { flag: 'question', action: 'Open', onAction: () => navigate(`#/c/${id}`) });
+    return;
+  }
   if (failed ? !prefs.notifyFail : !prefs.notifyFinish) return;
   notify(failed ? 'A reply failed' : 'Reply finished', chatTitle(id), id);
   if (prefs.inApp && !document.hidden && elsewhere(id)) toast(failed ? `The reply in ${chatTitle(id)} failed.` : `${chatTitle(id)} has a reply.`, { action: 'Open', onAction: () => navigate(`#/c/${id}`) });

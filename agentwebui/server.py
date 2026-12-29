@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
+import re
 from aiohttp import web
 
 from . import __version__, workspace
@@ -643,6 +644,8 @@ async def update_chat(request: web.Request) -> web.Response:
     for flag in ("pinned", "archived"):
         if flag in body:
             fields[flag] = 1 if body[flag] else 0
+    if body.get("asks") is False:  # the person doesn't want to answer
+        fields["asks"] = 0
     if "project_id" in body:
         project_id = str(body["project_id"] or "")
         if project_id and request.app[STORE].get_project(project_id) is None:
@@ -786,6 +789,7 @@ def _start(app: web.Application, chat: dict[str, Any], message: dict[str, Any], 
         turn.emit("user", message=user)
     if not chat["id"].startswith("t"):
         turn.on_ask = lambda: _notify(app, chat, "waiting")
+    _store(app, chat["id"]).update_chat(chat["id"], touch=False, asks=0)  # any new message answers the last question
     app[TURNS][chat["id"]] = turn
     turn.task = asyncio.create_task(_run(app, chat, message, turn))
     return turn
@@ -1242,6 +1246,30 @@ def _model_label(session: Session) -> str:
     return " · ".join(n for n in names if n)
 
 
+def _asks(text: str) -> bool:
+    """Whether a reply has a question the page shows as a picker: a closed ```choices block with a question in it."""
+    fence, picker, inside = "", False, []
+    for line in text.splitlines():
+        mark = re.match(r" {0,3}(`{3,}|~{3,})\s*(\w*)", line)
+        if not fence:
+            if mark:
+                fence, picker, inside = mark[1], mark[2].lower() == "choices", []
+        elif mark and mark[1].startswith(fence) and not line.strip(" `~"):
+            fence = ""
+            if picker:
+                try:
+                    spec = json.loads("\n".join(inside))
+                except ValueError:
+                    continue
+                questions = spec.get("questions") if isinstance(spec, dict) else spec
+                questions = questions if isinstance(questions, list) else [spec]
+                if any(isinstance(q, dict) and (q.get("question") or q.get("title")) for q in questions):
+                    return True
+        else:
+            inside.append(line)
+    return False
+
+
 async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, Any], turn: Turn) -> None:
     store, meta = _store(app, chat["id"]), {}
     chat = store.get_chat(chat["id"]) or chat  # the model may have changed since the request was read
@@ -1300,17 +1328,22 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
         if turn.cancelled:
             meta["stop_reason"] = "cancelled"
         meta["seconds"] = turn.seconds
+        if _asks(turn.text):
+            meta["asks"] = True
         reply = store.add_message(chat["id"], "assistant", turn.text, turn.parts, meta, parent=message["id"])
+        store.update_chat(chat["id"], touch=False, asks=int(_asks(turn.text)))
         app[TURNS].pop(chat["id"], None)
         saved = next((m for m in store.messages(chat["id"]) if m["id"] == reply["id"]), reply)
         turn.emit("message", message=saved)
         turn.finish()
         if not chat["id"].startswith("t"):
-            _notify(app, chat, "failed" if meta.get("error") else "finished")
+            asks = (store.get_chat(chat["id"]) or {}).get("asks")
+            _notify(app, chat, "failed" if meta.get("error") else "waiting" if asks else "finished")
 
 
 def _notify(app: web.Application, chat: dict[str, Any], what: str) -> None:
-    """Tell NOTIFY_WEBHOOK (Slack, Teams, ntfy or any URL) that a reply finished or failed. Never waits."""
+    """Tell NOTIFY_WEBHOOK (Slack, Teams, ntfy or any URL) that a reply finished, failed or waits for the person.
+    Never waits itself."""
     url = app[SETTINGS].notify_webhook
     if not url:
         return
