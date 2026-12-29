@@ -347,6 +347,8 @@ FILES_ROOTS=~/code,~/notes         # what Files shows and where agents may work
   remembers your defaults (Settings › Chat has "Reset to defaults"). `AGENT_<ID>_MODELS` limits an agent's model
   menu to the models you list, in that order. `AGENT_<ID>_MODE` sets the mode new chats start in, by id or name;
   a mode the agent doesn't list is ignored.
+- `AGENT_<ID>_LOGO` gives an agent its own logo, from a file or an `https://` address. Use it for an agent the page has
+  no logo for, or to tell two copies of the same agent apart.
 - A model counts as local, and shows under the picker's **Local models** tab, only when its provider's address is on
   this machine or your network and Ollama, LM Studio, vLLM or llama.cpp's server answers there. Other engines on
   your machine (LocalAI, TGI, Jan, KoboldCpp, …) aren't recognised: add `PROVIDER_<ID>_LOCAL=true`, as in

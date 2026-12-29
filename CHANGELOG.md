@@ -18,6 +18,8 @@ change settings or behavior, and its entry says how.
   and provider changes as a last-known value, so its reset time remains available while another provider is active.
   While the page is open and the agent is running, quota refreshes about once a minute even without a reply,
   including spend by other Codex sessions.
+- `AGENT_<ID>_LOGO`: an agent's own logo, from a file or an `https://` address. Pointing at an agent chat in the sidebar
+  also shows the agent's name.
 - A provider menu in the agent bar for agents whose `AGENT_<ID>_PROVIDER` command lists choices, such as Codex
   with multiple model providers. Switching restarts the agent and opens a new chat; existing chats keep their
   original provider.

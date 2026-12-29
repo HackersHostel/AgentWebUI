@@ -103,6 +103,7 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/logout", logout),
         web.get("/api/config", config),
         web.get("/api/agents/{id}/options", agent_options),
+        web.get("/api/agents/{id}/logo", agent_logo),
         web.post("/api/agents/{id}/provider", switch_agent_provider),
         web.get("/api/agents/{id}/quota", agent_quota),
         web.get("/api/chats", list_chats),
@@ -406,7 +407,7 @@ async def config(request: web.Request) -> web.Response:
             "id": a.id, "name": a.name, "cwd": a.cwd, "command": " ".join(a.command), "model": a.model,
             "running": agents.get(a.id).running, "options": store.agent_options(a.id),
             "quota": agents.get(a.id).quota, "quotaStale": agents.get(a.id).quota_stale,
-            "provider": await _agent_provider(a),
+            "provider": await _agent_provider(a), "logo": _agent_logo(a),
         })
     return web.json_response({
         "models": await request.app[PROVIDERS].models(),
@@ -436,6 +437,23 @@ async def _agent_provider(agent: Agent) -> dict[str, Any] | None:
     except ProviderSwitchError as exc:
         log.warning("provider state for agent %s: %s", agent.id, exc)
         return {"current": None, "providers": [], "error": str(exc)}
+
+
+def _agent_logo(agent: Agent) -> str:
+    """Where the page finds the agent's own logo; empty: it picks one itself, also when the file is missing."""
+    if not agent.logo or agent.logo.startswith(("http://", "https://")):
+        return agent.logo
+    if not Path(os.path.expanduser(agent.logo)).is_file():
+        log.warning("AGENT_%s_LOGO: no file at %s", agent.id.upper(), agent.logo)
+        return ""
+    return f"/api/agents/{agent.id}/logo"
+
+
+async def agent_logo(request: web.Request) -> web.StreamResponse:
+    agent = request.app[SETTINGS].agent(request.match_info["id"])
+    if agent is None or _agent_logo(agent) != request.path:
+        return _error(404, "this agent has no logo file")
+    return web.FileResponse(Path(os.path.expanduser(agent.logo)), headers={"Cache-Control": "max-age=3600"})
 
 
 async def agent_options(request: web.Request) -> web.Response:

@@ -808,6 +808,21 @@ async def test_a_brand_logo_replaces_the_logo_of_every_theme(settings_for, clien
     assert await (await client.get("/brand/logo")).read() == b"\x89PNG\r\n\x1a\n"
 
 
+async def test_an_agent_can_have_its_own_logo(settings_for, client_for, tmp_path):
+    logo = tmp_path / "robot.png"
+    logo.write_bytes(b"\x89PNG\r\n\x1a\n")
+    agent = settings_for().agents[0]
+    client = await client_for(replace(settings_for(), agents=(
+        replace(agent, id="own", logo=str(logo)), replace(agent, id="web", logo="https://example.com/robot.svg"),
+        replace(agent, id="gone", logo=str(tmp_path / "gone.svg")), replace(agent, id="plain"))))
+    logos = {a["id"]: a["logo"] for a in (await (await client.get("/api/config")).json())["agents"]}
+    assert logos == {"own": "/api/agents/own/logo", "web": "https://example.com/robot.svg", "gone": "", "plain": ""}
+    response = await client.get("/api/agents/own/logo")
+    assert response.status == 200 and response.content_type == "image/png" and await response.read() == logo.read_bytes()
+    for other in ("web", "gone", "plain", "nobody"):
+        assert (await client.get(f"/api/agents/{other}/logo")).status == 404
+
+
 async def test_the_browser_checks_client_files_after_an_update(settings_for, client_for):
     client = await client_for(settings_for())
     response = await client.get("/assets/js/main.js")
