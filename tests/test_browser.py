@@ -166,7 +166,7 @@ async def test_a_reply_is_unread_until_you_look_at_it(page):
 
 
 async def show(page, chat: str) -> None:
-    async with page.expect_response(lambda response: response.url.endswith(f"/api/chats/{chat}")):
+    async with page.expect_response(lambda response: response.url.split("?")[0].endswith(f"/api/chats/{chat}")):
         await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
     await page.wait_for_selector(".chat-screen .skeleton", state="detached")  # until then, Enter doesn't send
     await page.wait_for_selector(".chat-screen .ab")

@@ -6,7 +6,7 @@ import { UserMessage, Reply, NoteLine, localUrl } from './messages.js';
 import { Composer } from './composer.js';
 import { QuotaDetails } from './quota.js';
 import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, newChat, openPicker, pinChat, archiveChat, cloneChat, continueWith,
-  exportChat, updateChat } from './actions.js';
+  exportChat, updateChat, loadEarlier } from './actions.js';
 import { SystemState } from './states.js';
 import { speak } from './voice.js';
 
@@ -54,6 +54,15 @@ function useNewestFirst(chat, scroller, stick) {
   return from;
 }
 
+// Above the messages, while older ones aren't loaded. They load by themselves as you scroll up.
+function Earlier({ chat }) {
+  const n = chat.earlier;
+  return html`<div class="earlier" role="status">
+    <span>${chat.earlierFailed ? 'Couldn’t load older messages.' : chat.readingEarlier || !n ? 'Loading older messages…' : `${n.toLocaleString()} older ${n === 1 ? 'message' : 'messages'}`}</span>
+    ${n > 0 && html`<button class="btn" disabled=${chat.readingEarlier} title="Loads the whole chat, so your browser’s search finds everything in it" onClick=${() => loadEarlier(chat.id, true)}>Load all</button>`}
+  </div>`;
+}
+
 export function ChatScreen() {
   const { chat, live, inspector, config } = useStore((s) => ({ chat: s.chat, live: s.chat ? s.live[s.chat.id] : null, inspector: s.inspector, config: s.config }));
   const keep = useKept(chat?.id);
@@ -67,6 +76,14 @@ export function ChatScreen() {
   });
   useEffect(() => { stick.current = true; }, [chat?.id]);
   const from = useNewestFirst(chat, scroller, stick);
+  // Older messages are read before you reach the top. After an error, only the button tries again.
+  const readAhead = () => {
+    const el = scroller.current;
+    if (el && from <= 0 && chat?.earlier && !chat.readingEarlier && !chat.earlierFailed && el.scrollTop < Math.max(800, el.clientHeight * 1.5)) loadEarlier(chat.id);
+  };
+  useEffect(readAhead, [chat?.id, chat?.earlier, chat?.readingEarlier, from]);
+  const cut = useRef(null); // the chat that opened without its older messages
+  if (chat?.earlier) cut.current = chat.id;
   useEffect(() => {
     if (wasRunning.current && !live?.running) {
       setAnnounce(live?.error || live?.lastReply?.meta?.error ? 'The reply failed.' : 'Reply finished.');
@@ -79,7 +96,7 @@ export function ChatScreen() {
   if (!chat) return null;
   if (chat.missing) return html`<${SystemState} kind="missing" />`;
   if (chat.error) return html`<${SystemState} kind="error" detail=${chat.error} />`;
-  const onScroll = (e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
+  const onScroll = (e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; readAhead(); };
   // While loading, only the chat's id is known. Replies and the panel need its kind and target too.
   const messages = (!chat.loading && chat.messages) || [];
   const showLive = !chat.loading && live && (live.running || live.error) && live.parts;
@@ -102,6 +119,7 @@ export function ChatScreen() {
         <div class="messages" ref=${scroller} onScroll=${onScroll} aria-busy=${!!live?.running}>
           <div class="column">
             ${chat.loading && html`<div class="skeleton"><span></span><span></span><span style="width: 40%"></span></div>`}
+            ${(chat.earlier > 0 || (from > 0 && cut.current === chat.id)) && html`<${Earlier} chat=${chat} />`}
             ${rows}
             ${showLive && html`<${Reply} key="live" chat=${chat} live=${live} last=${true} />`}
           </div>
@@ -224,6 +242,8 @@ function Inspector({ chat, live, tab }) {
       <button class="ib" aria-label="Close panel" onClick=${close}><${Icon} name="close" /></button>
     </div>
     <div class="insp-body">
+      ${chat.earlier > 0 && current !== 'controls' && !(isAgent && current === 'context') && html`<div class="insp-part"><span>Without the ${chat.earlier.toLocaleString()} older ${chat.earlier === 1 ? 'message' : 'messages'} that aren’t loaded yet.</span>
+        <button class="btn" disabled=${chat.readingEarlier} onClick=${() => loadEarlier(chat.id, true)}>Load all</button></div>`}
       ${current === 'context' && (isAgent ? html`<${AgentContext} chat=${chat} live=${live} />` : html`<${ModelContext} chat=${chat} />`)}
       ${current === 'controls' && html`<${Controls} chat=${chat} />`}
       ${current === 'files' && html`<${ChatFiles} chat=${chat} live=${live} />`}

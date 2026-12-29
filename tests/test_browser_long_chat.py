@@ -23,7 +23,7 @@ async def long_chat(page, agent: str) -> str:  # noqa: F811
         body["messages"] = [m for pair in pairs for m in pair] + body["messages"]
         await route.fulfill(response=response, body=json.dumps(body))
 
-    await page.route(f"**/api/chats/{chat}", answer)
+    await page.route(f"**/api/chats/{chat}?*", answer)
     return chat
 
 
