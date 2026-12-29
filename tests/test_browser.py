@@ -46,7 +46,7 @@ PICK = 'Which one?\n```choices\n{"question": "Which one?", "options": ["A", "B"]
 async def test_a_question_is_flagged_until_you_answer_or_clear_it(page):
     chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
     await show(page, chat)
-    await page.wait_for_selector(".composer:not(.big)")
+    await page.wait_for_selector(".chat-screen .ab")  # the chat has loaded
     await say(page, PICK)
     await page.wait_for_selector(".flag.question")
     await show(page, other)
@@ -56,6 +56,7 @@ async def test_a_question_is_flagged_until_you_answer_or_clear_it(page):
     await page.click(".ask >> text=A")
     await page.wait_for_selector(".flag.question", state="detached")
     await page.wait_for_selector(".msg-ai >> text=You said: A")
+    await page.wait_for_selector("[aria-label='Stop reply']", state="detached")  # until then, Enter doesn't send
     await say(page, PICK)
     await page.wait_for_selector(".flag.question")
     await page.hover(".row-wrap:has(.flag)")
