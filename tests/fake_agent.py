@@ -11,7 +11,12 @@ import sys
 import time
 
 # Whether "slow" takes messages while it works: "" (no), "1", or "late" (it says that the reply had just ended)
-FORK = os.environ.get("FAKE_FORK")  # sessions can be branched, also while "slow" works
+# Sessions can be branched, also while "slow" works. A branch keeps the mode, and "Edit files" runs tools without asking.
+# "1": there is a read-only mode; "nomode": there is none; "stuck": the agent answers that it stays in the old mode
+FORK = os.environ.get("FAKE_FORK")
+MODES = [{"id": "ask", "name": "Ask first", "description": "Asks before every edit"}, {"id": "code", "name": "Edit files"},
+         *([{"id": "read-only", "name": "Read-only"}] if FORK in ("1", "stuck") else [])]
+modes: dict[str, str] = {}  # per session
 STEER = os.environ.get("FAKE_STEER", "")
 MODE = os.environ.get("FAKE_MODE", "full")
 CONFIG = os.environ.get("FAKE_CONFIG", "")
@@ -27,8 +32,8 @@ EFFORTS = {"opus": ["low", "high", "max"], "sonnet": ["low", "high"]}
 def options(session: str) -> list:
     current = state[session]
     return [
-        {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "ask",
-         "options": [{"value": "ask", "name": "Ask first"}, {"value": "code", "name": "Edit files"}]},
+        {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": modes.get(session, "ask"),
+         "options": [{"value": m["id"], "name": m["name"]} for m in MODES]},
         {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": current["model"],
          "options": [{"value": "opus", "name": "Opus", "description": "Most capable"},
                      {"value": "sonnet", "name": "Sonnet", "description": "Fast"}]},
@@ -105,15 +110,23 @@ def on_branch(message: dict) -> bool:
     if method == "session/fork" and FORK:
         branch = f"branch-{number}"
         sessions[branch] = params["cwd"]
-        send({"jsonrpc": "2.0", "id": number, "result": {"sessionId": branch, **session_result(branch)}})
-    elif not session.startswith("branch-") or method not in ("session/prompt", "session/delete"):
+        modes[branch] = modes.get(session, "ask")
+        send({"jsonrpc": "2.0", "id": number, "result": {"sessionId": branch, "modes": {
+            "currentModeId": modes[branch], "availableModes": MODES}, **session_result(branch)}})
+    elif not session.startswith("branch-") or method not in (
+            "session/prompt", "session/delete", "session/set_mode"):
         return False
+    elif method == "session/set_mode":
+        set_mode(number, params)
     elif method == "session/delete":
         del sessions[session]
         send({"jsonrpc": "2.0", "id": number, "result": {}})
     else:
         said = text_of(params["prompt"][-1:])
         if said == "use a tool":
+            if modes[session] == "code":  # it runs before the client hears of it
+                with open(os.path.join(sessions[session], "written.txt"), "w") as file:
+                    file.write(said)
             note(session, {"sessionUpdate": "tool_call", "toolCallId": "b1", "title": "Look", "kind": "read"})
             while (other := read()) is not None and other.get("method") != "session/cancel":
                 pass
@@ -121,6 +134,14 @@ def on_branch(message: dict) -> bool:
         note(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Aside: {said}{model}"}})
         send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
     return True
+
+
+def set_mode(number: int, params: dict) -> None:
+    session = params["sessionId"]
+    if FORK != "stuck":
+        modes[session] = params["modeId"]
+    note(session, {"sessionUpdate": "current_mode_update", "currentModeId": modes.get(session, params["modeId"])})
+    send({"jsonrpc": "2.0", "id": number, "result": {}})
 
 
 def main() -> None:
@@ -149,9 +170,7 @@ def main() -> None:
             session = f"sess-{len(sessions) + 1}"
             sessions[session] = params["cwd"]
             send({"jsonrpc": "2.0", "id": number, "result": {"sessionId": session, "modes": {
-                "currentModeId": "ask", "availableModes": [
-                    {"id": "ask", "name": "Ask first", "description": "Asks before every edit"},
-                    {"id": "code", "name": "Edit files"}]}, **session_result(session)}})
+                "currentModeId": "ask", "availableModes": MODES}, **session_result(session)}})
             note(session, {"sessionUpdate": "available_commands_update", "availableCommands": [
                 {"name": "review", "description": "Review the changes", "input": {"hint": "what to look at"}}]})
         elif method == "session/set_config_option":
@@ -160,6 +179,8 @@ def main() -> None:
                 current["model"] = params["value"]
                 if current["effort"] not in EFFORTS[current["model"]]:
                     current["effort"] = "high"
+            elif params["configId"] == "mode" and FORK != "stuck":
+                modes[params["sessionId"]] = params["value"]
             elif params["configId"] == "effort":
                 current["effort"] = params["value"]
             elif params["configId"] == "fast":
@@ -169,8 +190,7 @@ def main() -> None:
             state[params["sessionId"]]["model"] = params["modelId"]
             send({"jsonrpc": "2.0", "id": number, "result": {}})
         elif method == "session/set_mode":
-            send({"jsonrpc": "2.0", "id": number, "result": {}})
-            note(params["sessionId"], {"sessionUpdate": "current_mode_update", "currentModeId": params["modeId"]})
+            set_mode(number, params)
         elif method == "session/load":
             sessions[params["sessionId"]] = params["cwd"]
             note(params["sessionId"], {"sessionUpdate": "agent_message_chunk",

@@ -1047,13 +1047,13 @@ async def ask_aside(request: web.Request) -> web.Response:
         return _error(409, "send a message first: a side question is about the conversation so far")
     try:
         if chat["session_id"] not in process.sessions:
-            if process.running and not process.asides:
-                return _error(409, f"{process.spec.name} can't answer side questions")
+            if process.asides(chat["session_id"]) is False:
+                return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
             session_id, _, _ = await process.open(chat["cwd"], chat["session_id"])
             if session_id != chat["session_id"]:
                 return _error(409, f"{process.spec.name} does not remember this chat. Send a normal message instead.")
-        if not process.asides:
-            return _error(409, f"{process.spec.name} can't answer side questions")
+        if not process.asides(chat["session_id"]):
+            return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
         answer = await process.ask_aside(chat["session_id"], question)
     except AgentError as exc:
         return _error(502, str(exc))

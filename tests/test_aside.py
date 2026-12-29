@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from agentwebui.server import AGENTS
 
 from .conftest import events
@@ -55,6 +57,38 @@ async def test_a_side_question_that_starts_a_tool_is_stopped(settings_for, clien
     status, body = await ask(client, url, "use a tool")
     assert status == 502 and "needs its tools" in str(body)
     assert await ask(client, url, "again") == (200, {"answer": "Aside: again"})
+
+
+@pytest.mark.parametrize("config", ["", "options"])  # modes on their own, and as one of the agent's options
+async def test_a_side_question_in_an_auto_approve_mode_changes_nothing(settings_for, client_for, monkeypatch, tmp_path, config):
+    monkeypatch.setenv("FAKE_CONFIG", config)
+    work = tmp_path / "work"
+    work.mkdir()
+    client = await client_for(settings_for(files_roots=(str(work),)))
+    monkeypatch.setenv("FAKE_MODE", "echo")
+    monkeypatch.setenv("FAKE_FORK", "1")
+    chat = await (await client.post("/api/chats", json={"target": "agent:fake", "cwd": str(work)})).json()
+    url = f"/api/chats/{chat['id']}"
+    await events(await client.post(f"{url}/messages", json={"text": "hi"}))
+    assert (await client.post(f"{url}/mode", json={"mode": "code"})).status == 200
+    status, body = await ask(client, url, "use a tool")
+    assert status == 502 and "needs its tools" in str(body)
+    assert not (work / "written.txt").exists()
+    assert (await (await client.get(url)).json())["agent"]["modes"]["current"] == "code"  # the chat keeps its own mode
+
+
+@pytest.mark.parametrize("config", ["", "options"])
+@pytest.mark.parametrize(("fork", "code", "says"), [("nomode", 409, "read-only mode"), ("stuck", 502, "did not take")])
+async def test_no_side_question_without_a_read_only_mode(settings_for, client_for, monkeypatch, tmp_path, config, fork, code, says):
+    monkeypatch.setenv("FAKE_CONFIG", config)
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "log"))
+    client = await client_for(settings_for())
+    url = await chat_with(client, monkeypatch, fork=fork)
+    await events(await client.post(f"{url}/messages", json={"text": "hi"}))
+    status, body = await ask(client, url, "use a tool")
+    assert status == code and says in str(body)
+    assert (tmp_path / "log").read_text().count("session/prompt") == 1  # the branch was never asked
+    assert (await (await client.get(url)).json())["agent"]["asides"] is (fork == "stuck")
 
 
 async def test_an_agent_that_can_not_branch_says_so(settings_for, client_for, monkeypatch):

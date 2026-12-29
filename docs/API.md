@@ -100,7 +100,7 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 | `DELETE /api/chats/{id}/queue/{item}` | Take a waiting message back. The response is the message, or `404` when it was already sent |
 | `POST /api/chats/{id}/queue/{item}/send` | Give a waiting message to the agent while it works, without stopping it. `204`; `404` when it was already sent; `409` when the agent can't take it now, and then it keeps waiting |
 | `POST /api/chats/{id}/queue/{item}/interrupt` | Stop the reply and send this waiting message right after it. The other waiting messages follow. `202`; `404` when it was already sent; `409` when no reply runs |
-| `POST /api/chats/{id}/aside` | Ask an agent a side question about the chat, `{"text"}`, also while a reply runs. The response is `{"answer"}`; neither is saved. `409` when the agent can't: `agent.asides` in the chat says so (`null` while the agent isn't running) |
+| `POST /api/chats/{id}/aside` | Ask an agent a side question about the chat, `{"text"}`, also while a reply runs. The response is `{"answer"}`; neither is saved. The agent answers in a read-only copy of the chat. `409` when the agent can't: `agent.asides` in the chat says so (`null` while the agent isn't running) |
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
 | `POST /api/chats/{id}/cancel` | Stop the reply. `202`, or `204` when none is running |
