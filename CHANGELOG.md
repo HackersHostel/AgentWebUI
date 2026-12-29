@@ -33,6 +33,10 @@ change settings or behavior, and its entry says how.
   to update), how `.env` is read, what stops it from starting, setting up each agent, what `DATA_DIR` holds, what a
   backup leaves out, and how to restore one. The HTTP API, its events and embed-link signing are in `docs/API.md`,
   and the README shows screenshots again.
+- Background tasks: a command that an agent leaves running shows above the message box with its running time and its
+  latest output, and then whether it finished, failed, was stopped or was cut off by a restart. This works with agents
+  that report such tasks, such as Claude Code and Codex. `AGENT_<ID>_OUTPUT` reads the output of an agent on another
+  computer.
 - Docs for which models count as local: the engines that are recognised, how an address is classed,
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
 - The tab's icon shows the same **!** or **?** as the sidebar while any chat waits for you, so you see it from another tab.
@@ -64,6 +68,9 @@ change settings or behavior, and its entry says how.
 - The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
   tab is closed. Before, they were lost.
+- What an agent says after a command it left running has ended shows as a reply, and it can ask for approval then.
+  Before, the text was dropped and the approval refused.
+- An agent isn't stopped as idle while a command it left running hasn't ended. Before, that killed the command.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
   its Deny button had focus, and when nothing on the page had focus.
 - When a login in front of the server ends, such as a proxy with single sign-on, the page renews it and keeps your

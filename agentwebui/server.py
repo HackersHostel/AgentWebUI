@@ -27,12 +27,14 @@ from .config import Agent, Settings, is_loopback
 from .provider_switch import ProviderSwitchError, read_provider_state, switch_provider
 from .providers import ProviderError, Providers
 from .store import Store
+from .tasks import read_output
 from .turns import Turn
 
 log = logging.getLogger("agentwebui")
 STATIC = Path(__file__).parent / "static"
 COOKIE = "awl_session"
 CANCEL_GRACE = 15
+TASK_GRACE = 3  # seconds an agent gets to go on after a background task, before the webhook hears of the task
 OPEN_PATHS = {"/", "/embed", "/api/health", "/api/session", "/api/login", "/manifest.webmanifest", "/brand/logo"}
 EMBED_MAX_AGE = 300  # seconds an /embed link may live
 TEXT_INLINE = 200 * 1024  # a text attachment up to this size goes into a model chat as text
@@ -79,10 +81,13 @@ def create_app(settings: Settings) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=(settings.upload_mb * 4 // 3 + 2) * 1024 * 1024)
     app[SETTINGS] = settings
     app[STORE] = Store(settings.data_dir / "chats.db")
+    app[STORE].lose_tasks()
     app[TEMP] = Store(":memory:")  # temporary chats: never written to disk, gone on restart
     app[AGENTS] = Agents(settings.agents, settings.agent_idle_minutes)
     for process in app[AGENTS].processes.values():
         process.on_options = app[STORE].set_agent_options
+        process.on_task = functools.partial(_task_changed, app)
+        process.on_own_turn = functools.partial(_own_turn, app)
         process.on_quota = app[STORE].set_agent_quota
         process.on_title = functools.partial(_agent_title, app)
         process.quota = app[STORE].agent_quota(process.spec.id)
@@ -134,6 +139,7 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/chats/{id}/mode", set_mode),
         web.post("/api/chats/{id}/config", set_config),
         web.get("/api/chats/{id}/events", follow_chat),
+        web.get("/api/chats/{id}/tasks/{task}/output", task_output),
         web.post("/api/chats/{id}/cancel", cancel_chat),
         web.post("/api/chats/{id}/permissions/{question}", answer_permission),
         web.get("/api/chats/{id}/local", chat_local_file),
@@ -562,6 +568,7 @@ async def agent_quota(request: web.Request) -> web.Response:
 
 
 def _live(app: web.Application, chat: dict[str, Any]) -> dict[str, Any]:
+    chat = {**chat, "tasks": _tasks(_store(app, chat["id"]), chat["id"])}
     turn = app[TURNS].get(chat["id"])
     return {**chat, "running": turn is not None, "waiting": bool(turn and turn.waiting),
             "temporary": chat["id"].startswith("t"), "queued": list(app[QUEUES].get(chat["id"], []))}
@@ -932,6 +939,61 @@ def _start(app: web.Application, chat: dict[str, Any], message: dict[str, Any], 
     app[TURNS][chat["id"]] = turn
     turn.task = asyncio.create_task(_run(app, chat, message, turn))
     return turn
+
+
+def _tasks(store: Store, chat_id: str) -> list[dict[str, Any]]:
+    return [{k: task[k] for k in ("id", "name", "state", "started_at", "ended_at")} for task in store.tasks(chat_id)]
+
+
+def _task_changed(app: web.Application, chat_id: str, task: dict[str, Any]) -> None:
+    """A background task of an agent started or ended, with or without a reply running."""
+    store = _store(app, chat_id)
+    chat = store.get_chat(chat_id)
+    if chat is None:
+        return
+    before = next((t["state"] for t in store.tasks(chat_id) if t["id"] == task["id"]), "")
+    store.save_task(chat_id, task)
+    turn = app[TURNS].get(chat_id)
+    if turn:
+        turn.emit("tasks", tasks=_tasks(store, chat_id))
+    if before == "running" and task["state"] != "running":
+        if task["state"] != "stopped" and not chat_id.startswith("t"):
+            # Many agents go on by themselves now. Then the end of that reply is what to tell.
+            asyncio.get_running_loop().call_later(TASK_GRACE, _notify_task, app, chat, task)
+
+
+def _notify_task(app: web.Application, chat: dict[str, Any], task: dict[str, Any]) -> None:
+    fresh = app[STORE].get_chat(chat["id"])
+    if fresh and chat["id"] not in app[TURNS] and fresh["leaf"] == chat["leaf"]:
+        _notify(app, chat, "finished" if task["state"] == "completed" else "failed")
+
+
+def _own_turn(app: web.Application, chat_id: str, why: str) -> Turn | None:
+    """The agent goes on without a message, for example because a background task ended: that is a reply too."""
+    store = _store(app, chat_id)
+    chat, thread = store.get_chat(chat_id), store.messages(chat_id)
+    if chat is None or not thread or chat_id in app[TURNS]:
+        return None
+    turn = _start(app, chat, thread[-1], None)
+    turn.own, why = asyncio.get_running_loop().create_future(), " ".join(why.split())[:300]
+    turn.note(f"Went on by itself: {why}" if why else "Went on by itself")
+    return turn
+
+
+async def task_output(request: web.Request) -> web.Response:
+    """The end of what a background task printed so far."""
+    chat = _chat_or_404(request)
+    store, task_id = _store(request.app, chat["id"]), request.match_info["task"]
+    task = next((t for t in store.tasks(chat["id"]) if t["id"] == task_id), None)
+    if task is None:
+        return _error(404, "there is no such task")
+    process = request.app[AGENTS].get(chat["target"])
+    session = process.sessions.get(chat["session_id"]) if process else None
+    if session and task_id in session.tasks:  # newer than what is saved, while it runs
+        task = session.tasks[task_id]
+    output = await read_output(task, (chat["cwd"] or "", *request.app[SETTINGS].roots),
+                               process.spec.output_command if process else ())
+    return web.json_response({"output": output, "state": task["state"]})
 
 
 async def set_mode(request: web.Request) -> web.Response:
@@ -1460,6 +1522,19 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
                     meta["finish"] = value
                 else:
                     turn.add_text("text" if kind == "delta" else "thought", value)
+        elif turn.own is not None:  # its updates arrive already, so there is nothing to send
+            process = app[AGENTS].get(chat["target"])
+            session = process.sessions.get(chat["session_id"]) if process else None
+            if process is None or session is None:
+                raise AgentError("the agent stopped")
+            meta["agent"], meta["own"] = process.spec.name, True
+            if label := _model_label(session):
+                meta["agent_model"] = label
+            try:
+                meta["stop_reason"] = await turn.own
+            finally:
+                process.release(session, turn)
+            turn.add_outputs()
         else:
             process = app[AGENTS].get(chat["target"])
             if process is None:
@@ -1468,6 +1543,10 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
             if session_id != chat["session_id"]:
                 store.update_chat(chat["id"], touch=False, session_id=session_id)
                 chat["session_id"] = session_id
+            session.chat_id = chat["id"]
+            if store.tasks(chat["id"]):
+                store.clear_tasks(chat["id"])  # those that ended belong to the messages before this one
+                turn.emit("tasks", tasks=_tasks(store, chat["id"]))
             if lost:
                 turn.emit("notice", text=f"{process.spec.name} restarted and does not remember the earlier messages.")
             await _apply_config(process, session_id, session, chat, store, turn)

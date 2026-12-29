@@ -51,6 +51,18 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tasks (
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    state TEXT NOT NULL,
+    tool TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',
+    output TEXT NOT NULL DEFAULT '',
+    started_at REAL NOT NULL,
+    ended_at REAL,
+    PRIMARY KEY (chat_id, id)
+);
 CREATE TABLE IF NOT EXISTS agent_options (
     agent_id TEXT PRIMARY KEY,
     options TEXT NOT NULL,
@@ -266,6 +278,25 @@ class Store:
     def claim_files(self, file_ids: list[str], chat_id: str) -> None:
         for file_id in file_ids:
             self.db.execute("UPDATE files SET chat_id = ? WHERE id = ? AND chat_id = ''", (chat_id, file_id))
+
+    # --- background tasks ---
+    def save_task(self, chat_id: str, task: dict[str, Any]) -> None:
+        self.db.execute("INSERT OR REPLACE INTO tasks (chat_id, id, name, state, tool, path, output, started_at, ended_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (chat_id, *(task[k] for k in (
+                            "id", "name", "state", "tool", "path", "output", "started_at", "ended_at"))))
+
+    def tasks(self, chat_id: str) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.db.execute("SELECT * FROM tasks WHERE chat_id = ? ORDER BY started_at", (chat_id,))]
+
+    def clear_tasks(self, chat_id: str) -> None:
+        """Forget the tasks that ended."""
+        self.db.execute("DELETE FROM tasks WHERE chat_id = ? AND state != 'running'", (chat_id,))
+
+    def lose_tasks(self) -> list[str]:
+        """After a restart: no agent is left that could report how a task ended. The chats that had one."""
+        chats = [row["chat_id"] for row in self.db.execute("SELECT DISTINCT chat_id FROM tasks WHERE state = 'running'")]
+        self.db.execute("UPDATE tasks SET state = 'lost', ended_at = ? WHERE state = 'running'", (time.time(),))
+        return chats
 
     # --- projects ---
     def list_projects(self) -> list[dict[str, Any]]:

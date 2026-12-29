@@ -19,6 +19,7 @@ from typing import Any
 
 from . import __version__
 from .config import Agent
+from . import tasks
 from .turns import Turn
 
 log = logging.getLogger("agentwebui")
@@ -145,6 +146,10 @@ class Session:
         self.cwd = cwd
         self.models = models  # AGENT_<ID>_MODELS: when set, the model choices offered, in this order
         self.turn: Turn | None = None
+        self.chat_id = ""  # the chat it belongs to, for what arrives when no reply runs
+        self.tasks: dict[str, dict[str, Any]] = {}  # background tasks, by id
+        self.own = ""  # the id of the turn the agent started itself
+        self.late: tuple[str, str] | None = None  # such a turn that began just as a reply ended
         self.loading = False
         self.fresh = True  # no prompt sent yet in this session
         self.modes: dict[str, Any] | None = None  # {"current": id, "available": [{id, name, description}]}
@@ -312,6 +317,8 @@ class AgentProcess:
         self.stderr = bytearray()
         self.last_used = time.monotonic()
         self.lock = asyncio.Lock()
+        self.on_task: Callable[[str, dict[str, Any]], None] | None = None  # (chat id, task)
+        self.on_own_turn: Callable[[str, str], Turn | None] | None = None  # (chat id, what made the agent start)
         self.on_options: Callable[[str, list[dict[str, Any]]], None] | None = None  # the server caches them
         self.on_quota: Callable[[str, dict[str, Any]], None] | None = None  # the server keeps the last snapshot
         self.on_title: Callable[[str, str, str], None] | None = None  # (agent id, session id, title)
@@ -351,7 +358,8 @@ class AgentProcess:
             try:
                 result = await self.rpc.request("initialize", {
                     "protocolVersion": PROTOCOL_VERSION,
-                    "clientCapabilities": {"fs": {"readTextFile": True, "writeTextFile": True}, "terminal": False},
+                    "clientCapabilities": {"fs": {"readTextFile": True, "writeTextFile": True}, "terminal": False,
+                                           "_meta": tasks.CAPABILITY},
                     "clientInfo": {"name": "agentwebui", "version": __version__}}, timeout=60)
             except (RpcError, TimeoutError) as exc:
                 await self.stop()
@@ -365,6 +373,7 @@ class AgentProcess:
             log.info("started agent %s (pid %s)", self.spec.id, self.proc.pid)
 
     def _closed(self) -> None:
+        self._lose()
         self.sessions.clear()
         if self.quota is not None:
             self.quota_stale = True
@@ -468,6 +477,7 @@ class AgentProcess:
     async def prompt(self, session_id: str, session: Session, turn: Turn,
                      blocks: list[dict[str, Any]]) -> dict[str, Any]:
         assert self.rpc
+        session.tasks = {key: task for key, task in session.tasks.items() if task["state"] == "running"}
         session.turn = turn
         session.fresh = False
         try:
@@ -480,6 +490,8 @@ class AgentProcess:
         finally:
             session.turn = None
             self.last_used = time.monotonic()
+            if session.late:  # once this reply is saved
+                asyncio.get_running_loop().call_soon(self._late_turn, session)
 
     async def steer(self, session_id: str, blocks: list[dict[str, Any]]) -> bool:
         """Give the agent a message while it works, without stopping it. False when it didn't take it, such as
@@ -495,6 +507,16 @@ class AgentProcess:
     def cancel(self, session_id: str) -> None:
         if self.rpc:
             self.rpc.notify("session/cancel", {"sessionId": session_id})
+            session = self.sessions.get(session_id)
+            if session and session.own:  # the agent started this turn, so there is no prompt to cancel
+                asyncio.create_task(self._stop_task(session_id, session.own))
+
+    async def _stop_task(self, session_id: str, task_id: str) -> None:
+        assert self.rpc
+        try:
+            await self.rpc.request("_session/async_task/stop", {"sessionId": session_id, "asyncTaskId": task_id}, timeout=15)
+        except (RpcError, TimeoutError) as exc:
+            log.debug("%s did not stop %s: %s", self.spec.id, task_id, exc)
 
     async def set_mode(self, session_id: str, mode_id: str) -> dict[str, Any] | None:
         session = self.sessions.get(session_id)
@@ -587,6 +609,12 @@ class AgentProcess:
                 if len(self.early) > 20:
                     del self.early[next(iter(self.early))]
             return
+        if str(kind).startswith("async_task_"):
+            if not session.loading:
+                self._task(session, kind, update)
+            return
+        if kind == "tool_call_update" and not session.loading:
+            self._task_output(session, update)
         if kind == "current_mode_update" and session.modes is not None:
             session.modes["current"] = str(update.get("currentModeId") or session.modes["current"])
             if session.turn:
@@ -608,6 +636,81 @@ class AgentProcess:
                 self.on_title(self.spec.id, str(params.get("sessionId")), update["title"])
         elif session.turn and not session.loading:
             session.turn.apply(update)
+
+    @property
+    def has_tasks(self) -> bool:
+        """Whether a background task runs, which would end with the agent."""
+        return any(task["state"] == "running" for session in self.sessions.values() for task in session.tasks.values())
+
+    def _task(self, session: Session, kind: str, update: dict[str, Any]) -> None:
+        task_id = str(update.get("asyncTaskId") or "")
+        if not task_id:
+            return
+        ended = str(update.get("state")) in tasks.STATES
+        if update.get("taskType") == "turn" or task_id in (session.own, session.late and session.late[0]):
+            # Not a command: the agent went on by itself, for example to answer a task that ended.
+            if kind == "async_task_spawned":
+                if session.turn is None:
+                    self._own_turn(session, task_id, str(update.get("description") or ""))
+                else:
+                    session.late = (task_id, str(update.get("description") or ""))
+            elif ended and task_id == session.own:
+                self._end_own_turn(session, "cancelled" if update["state"] == "stopped" else "end_turn")
+            elif ended:
+                session.late = None
+            return
+        task = session.tasks.get(task_id)
+        if task is None:
+            if kind != "async_task_spawned":
+                return
+            task = session.tasks[task_id] = tasks.new_task(task_id, update)
+        tasks.merge(task, update)
+        self._tell(session, task)
+
+    def _task_output(self, session: Session, update: dict[str, Any]) -> None:
+        for task in session.tasks.values():
+            if task["tool"] and task["tool"] == update.get("toolCallId") and not task["path"]:
+                tasks.collect(task, update)
+                if task["state"] != "running":
+                    self._tell(session, task)
+
+    def _tell(self, session: Session, task: dict[str, Any]) -> None:
+        if self.on_task and session.chat_id:
+            self.on_task(session.chat_id, task)
+
+    def _own_turn(self, session: Session, task_id: str, why: str) -> None:
+        turn = self.on_own_turn(session.chat_id, why) if self.on_own_turn and session.chat_id else None
+        if turn is not None:
+            session.turn, session.own = turn, task_id
+
+    def _end_own_turn(self, session: Session, reason: str = "", error: str = "") -> None:
+        turn, session.turn, session.own = session.turn, None, ""
+        self.last_used = time.monotonic()
+        if turn and turn.own and not turn.own.done():
+            if error:
+                turn.own.set_exception(AgentError(error))
+            else:
+                turn.own.set_result(reason)
+
+    def release(self, session: Session, turn: Turn) -> None:
+        """Nobody follows this turn of the agent's own any more."""
+        if session.turn is turn:
+            session.turn, session.own = None, ""
+
+    def _late_turn(self, session: Session) -> None:
+        late, session.late = session.late, None
+        if late and session.turn is None:
+            self._own_turn(session, *late)
+
+    def _lose(self) -> None:
+        """The agent is gone, so nothing will tell how its tasks end."""
+        for session in list(self.sessions.values()):
+            if session.own:
+                self._end_own_turn(session, error=f"{self.spec.name} stopped")
+            for task in session.tasks.values():
+                if task["state"] == "running":
+                    tasks.end(task, "lost")
+                    self._tell(session, task)
 
     async def _permission(self, params: dict[str, Any]) -> dict[str, Any]:
         session = self.sessions.get(str(params.get("sessionId")))
@@ -673,7 +776,7 @@ class Agents:
         while True:
             await asyncio.sleep(min(30, max(self.idle / 4, 1)))
             for process in self.processes.values():
-                if process.running and not process.busy and time.monotonic() - process.last_used > self.idle:
+                if process.running and not process.busy and not process.has_tasks and time.monotonic() - process.last_used > self.idle:
                     log.info("stopping idle agent %s", process.spec.id)
                     await process.stop()
 

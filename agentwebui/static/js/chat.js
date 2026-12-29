@@ -3,6 +3,7 @@ import { html, useEffect, useRef, useState, useLayoutEffect, store, useStore, cx
 import { Icon } from './icons.js';
 import { Menu, MenuItem, MenuSep, confirm, useToggle } from './ui.js';
 import { UserMessage, Reply, NoteLine, localUrl } from './messages.js';
+import { TaskStrip } from './tasks.js';
 import { Composer } from './composer.js';
 import { QuotaDetails } from './quota.js';
 import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, newChat, openPicker, pinChat, archiveChat, cloneChat, continueWith,
@@ -108,6 +109,7 @@ export function ChatScreen() {
         </div>
         <div class="composer-wrap">
           <div class="column">
+            <${TaskStrip} chat=${chat} />
             <${Composer} key=${chat.id} chat=${chat} target=${chatTarget(chat)} live=${live}
               onTarget=${(t) => switchModel(chat.id, t)} temporary=${chat.temporary} />
             <p class="disclaimer">${chat.kind === 'agent' ? 'Agents can make mistakes. Check changes before you keep them.' : 'Replies can be wrong. Check anything important.'}</p>

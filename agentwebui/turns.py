@@ -32,6 +32,7 @@ class Turn:
         self.parts: list[dict[str, Any]] = []
         self.restarted = False  # ended because the server stops
         self.text = ""
+        self.own: asyncio.Future[str] | None = None  # set when the agent started this turn itself: how it ended
         self.done = False
         self.cancelled = False
         self.interrupted = False  # stopped to send a waiting message, so the waiting messages go on
@@ -45,6 +46,10 @@ class Turn:
     @property
     def seconds(self) -> float:
         return round(time.monotonic() - self.started, 2)
+
+    def note(self, text: str) -> None:
+        """A line about the reply, saved with it."""
+        self.emit("part", part=self._add({"type": "notice", "text": text}))
 
     def emit(self, event: str, /, **data: Any) -> None:
         self.events.append({"type": event, **data})

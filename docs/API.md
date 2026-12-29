@@ -102,6 +102,7 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 | `POST /api/chats/{id}/queue/{item}/interrupt` | Stop the reply and send this waiting message right after it. The other waiting messages follow. `202`; `404` when it was already sent; `409` when no reply runs |
 | `POST /api/chats/{id}/retry` | Answer the last message again, as a new version. The response is the reply, as events. |
 | `GET /api/chats/{id}/events` | Follow a reply that is still running, from its first event. `204` when none is. |
+| `GET /api/chats/{id}/tasks/{task}/output` | `{"output", "state"}`: the last 64 KB that a background task printed. `output` is `null` when there is none, or the page can't reach it. A file is read only from the chat's folder, the folders the page may open (`FILES_ROOTS`) and the system's temp folder. |
 | `POST /api/chats/{id}/cancel` | Stop the reply. `202`, or `204` when none is running |
 | `POST /api/chats/{id}/version` | Show the thread through another version: `{"message": <message id>}` |
 | `POST /api/chats/{id}/permissions/{question}` | Answer an agent's permission question: `{"option": "<option id>"}`. `204`, or `404` when it is no longer open |
@@ -213,6 +214,7 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `quota` | `quota`: the normalized account-quota snapshot, `{"pools": [...]}` | At the start of an agent reply, when it changes, and after a reply |
 | `steers` | | When the agent can get waiting messages while it works |
 | `notice` | `text`: something worth knowing, such as the agent having restarted | Any time |
+| `tasks` | `tasks`: the chat's background tasks, as in a chat's own `tasks`: `id`, `name`, `state` (`running`, `completed`, `failed`, `stopped`, or `lost` after a restart), `started_at`, `ended_at` | When one starts, or ends while a reply runs |
 | `error` | `message`: why the reply failed | When it fails; `message` and `end` still follow |
 | `message` | `message`: the reply as saved, with its `parts` and `meta` | Last but one, always |
 | `queue` | `queued`: every message still waiting. `held` is true for those that a stop or an error kept from being sent | When that list changes, and at the end if any are left |
