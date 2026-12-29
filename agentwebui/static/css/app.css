@@ -68,6 +68,9 @@
 .app.light .composer, .app.paper .composer { box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.06); }
 .composer.big { border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.22); }
 .composer:focus-within { border-color: color-mix(in srgb, var(--ac) 55%, var(--line-2)); }
+.aside { padding: 10px 10px 12px 16px; border-bottom: 1px solid var(--line); font-size: 14px; max-height: 40vh; overflow-y: auto; }
+.aside-head { display: flex; align-items: center; justify-content: space-between; color: var(--tx-3); font-size: 12px; }
+.aside-q { font-weight: 500; margin-bottom: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer textarea { display: block; width: 100%; resize: none; border: 0; outline: none; background: transparent; color: var(--tx); font: inherit; font-size: 15px; line-height: 1.5; padding: 14px 16px 4px; max-height: 220px; }
 .composer.big textarea { font-size: 16px; padding: 18px 18px 4px; }
 .composer textarea::placeholder { color: var(--tx-3); }

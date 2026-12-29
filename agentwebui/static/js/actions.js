@@ -522,6 +522,19 @@ export async function exportChat(id, format) {
   } catch (e) { toast(e.message); }
 }
 
+// --- side questions ---
+const setAside = (id, aside) => store.set((s) => ({ asides: { ...s.asides, [id]: aside } }));
+export const closeAside = (id) => setAside(id, null);
+
+// Ask about the chat without adding to it. The answer shows above the message box until you close it.
+export async function askAside(id, question) {
+  const aside = { question };
+  setAside(id, aside);
+  const show = (result) => { if (store.get().asides[id] === aside) setAside(id, { ...aside, ...result }); };
+  try { show({ answer: (await api(`/api/chats/${id}/aside`, { method: 'POST', body: { text: question } })).answer || 'No answer.' }); }
+  catch (e) { show({ error: e.message }); }
+}
+
 // --- projects ---
 export async function saveProject(id, fields) {
   try {

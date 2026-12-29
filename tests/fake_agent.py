@@ -11,6 +11,7 @@ import sys
 import time
 
 # Whether "slow" takes messages while it works: "" (no), "1", or "late" (it says that the reply had just ended)
+FORK = os.environ.get("FAKE_FORK")  # sessions can be branched, also while "slow" works
 STEER = os.environ.get("FAKE_STEER", "")
 MODE = os.environ.get("FAKE_MODE", "full")
 CONFIG = os.environ.get("FAKE_CONFIG", "")
@@ -96,13 +97,42 @@ def text_of(prompt: list) -> str:
     return "".join(block.get("text", "") for block in prompt if block.get("type") == "text")
 
 
+def on_branch(message: dict) -> bool:
+    """Handle what a client does with a branch of a session. False for anything else."""
+    method, number, params = message.get("method"), message.get("id"), message.get("params") or {}
+    session = str(params.get("sessionId"))
+    if method == "session/fork" and FORK:
+        branch = f"branch-{number}"
+        sessions[branch] = params["cwd"]
+        send({"jsonrpc": "2.0", "id": number, "result": {"sessionId": branch, **session_result(branch)}})
+    elif not session.startswith("branch-") or method not in ("session/prompt", "session/delete"):
+        return False
+    elif method == "session/delete":
+        del sessions[session]
+        send({"jsonrpc": "2.0", "id": number, "result": {}})
+    else:
+        said = text_of(params["prompt"][-1:])
+        if said == "use a tool":
+            note(session, {"sessionUpdate": "tool_call", "toolCallId": "b1", "title": "Look", "kind": "read"})
+            while (other := read()) is not None and other.get("method") != "session/cancel":
+                pass
+        model = f" [{state[session]['model']}]" if CONFIG else ""
+        note(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Aside: {said}{model}"}})
+        send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
+    return True
+
+
 def main() -> None:
     while (message := read()) is not None:
         method, number, params = message.get("method"), message.get("id"), message.get("params") or {}
+        if on_branch(message):
+            continue
         if method == "initialize":
             capabilities = {"loadSession": True, "promptCapabilities": {"image": True, "embeddedContext": True}}
             if QUOTA:
                 capabilities["quota"] = {}
+            if FORK:
+                capabilities["sessionCapabilities"] = {"fork": {}, "delete": {}}
             send({"jsonrpc": "2.0", "id": number, "result": {
                 "protocolVersion": 1, "authMethods": [], "agentCapabilities": capabilities,
                 **({"_meta": {"steering": {"supported": True}}} if STEER else {})}})
@@ -171,6 +201,7 @@ def main() -> None:
             elif MODE == "slow":
                 note(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Working"}})
                 while (other := read()) is not None and other.get("method") != "session/cancel":
+                    on_branch(other)
                     if other.get("method") == "_session/steering":
                         taken = STEER == "1"
                         send({"jsonrpc": "2.0", "id": other["id"], "result": {

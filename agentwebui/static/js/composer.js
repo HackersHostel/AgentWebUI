@@ -7,7 +7,8 @@ import {
   send, enqueue, unqueue, sendNow, interruptWith, stop, describeTarget, openPicker, setMode, setConfig, loadAgentOptions, switchAgentProvider,
   upload, optionChoices, choiceName,
 } from './actions.js';
-import { Attachments } from './messages.js';
+import { askAside, closeAside } from './actions.js';
+import { Attachments, Markdown } from './messages.js';
 import { QuotaSummary } from './quota.js';
 import { useDictation, canDictate } from './voice.js';
 
@@ -81,11 +82,13 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   };
 
   const commands = isAgent ? (live?.commands || chat?.agent?.commands || []) : [];
-  const slash = isAgent && /^\/\S*$/.test(text) ? commands.filter((c) => `/${c.name}`.startsWith(text)) : [];
+  const slash = isAgent && /^\/\S*$/.test(text) ? withAside(commands, chat).filter((c) => `/${c.name}`.startsWith(text)) : [];
   useEffect(() => setHotCommand(0), [text]);
 
   const submit = async () => {
     const message = text.trim();
+    const question = isAgent && chat && withAside(commands).length > commands.length && /^\/btw\s+(\S[\s\S]*)$/.exec(message)?.[1];
+    if (question) { dictation.stop(); setText(''); askAside(chat.id, question); return; }
     if ((!message && !files.length) || !target || busy.length) return;
     dictation.stop();
     const sent = files;
@@ -152,6 +155,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   return html`<div class=${cx('composer', big && 'big', dragging && 'dragging')}
     onDragOver=${(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDragging(true); } }}
     onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); }} onDrop=${onDrop}>
+    ${chat && html`<${Aside} chat=${chat} />`}
     ${dragging && html`<div class="drop-hint"><${Icon} name="upload" size=${20} /><b>Drop files to attach</b><span>Up to ${config?.upload_mb || 25} MB each · images, PDFs, text and code</span></div>`}
     ${chat?.queued?.length > 0 && html`<${Queue} items=${chat.queued} running=${running} onSendNow=${live?.steers && ((item) => sendNow(chat.id, item.id))} onInterrupt=${(item) => interruptWith(chat.id, item.id)} onEdit=${takeBack} onSend=${sendHeld} onRemove=${(item) => unqueue(chat.id, item.id)} />`}
     ${isAgent && html`<${AgentBar} chat=${chat} info=${info} cwd=${cwd} onCwd=${onCwd} live=${live} onPick=${pickTarget} draft=${agentConfig} onDraft=${onAgentConfig} />`}
@@ -376,4 +380,20 @@ function ModelMenu({ anchor, onClose, options, probing, running, onChoose, agent
 // The model a new agent chat starts on: this browser's last choice for that agent, else .env's AGENT_<ID>_MODEL.
 export function startingConfig(agentId) {
   return local.get(`agentConfig:${agentId}`, null);
+}
+
+// The agent's commands and the page's own /btw, unless the agent has one with that name or said it can't branch.
+const withAside = (commands, chat) => (chat?.agent?.asides === false || commands.some((c) => c.name === 'btw') ? commands
+  : [...commands, { name: 'btw', description: 'Ask a side question that stays out of the chat', hint: 'question' }]);
+
+// A side question and its answer. They aren't saved in the chat, and the agent's work doesn't see them.
+function Aside({ chat }) {
+  const aside = useStore((s) => s.asides[chat.id]);
+  if (!aside) return null;
+  return html`<section class="aside" aria-label="Side question">
+    <div class="aside-head"><span>Side question · not part of the chat</span>
+      <button class="ib" aria-label="Close side question" title="Close" onClick=${() => closeAside(chat.id)}><${Icon} name="close" size=${14} /></button></div>
+    <div class="aside-q">${aside.question}</div>
+    <div role="status">${aside.error ? html`<span class="meta">${aside.error}</span>` : aside.answer ? html`<${Markdown} text=${aside.answer} chat=${chat} />` : html`<span class="meta">Asking…</span>`}</div>
+  </section>`;
 }

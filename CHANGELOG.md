@@ -23,6 +23,8 @@ change settings or behavior, and its entry says how.
   sent in order when it ends, even with the page closed. After a stop or an error they are held until you send them.
 - **Send now** on a waiting message gives it to the agent while it works, without stopping it. It shows for agents that
   announce the ACP `_session/steering` extension. **Interrupt** stops the reply and sends the message instead.
+- `/btw <question>`: a side question to an agent, also while it works. The answer shows above the message box and stays
+  out of the chat. For agents that can branch a session (ACP `session/fork`).
 - Docs for running it on your own computer (a model, an agent, where agents work, how to tell it started and how
   to update), how `.env` is read, what stops it from starting, setting up each agent, what `DATA_DIR` holds, what a
   backup leaves out, and how to restore one. The HTTP API, its events and embed-link signing are in `docs/API.md`,

@@ -166,3 +166,16 @@ async def test_a_waiting_message_can_replace_the_reply(page):
     await page.wait_for_selector(".msg-user >> text=two")
     await page.wait_for_selector(".queue", state="detached")
     await page.wait_for_selector("[aria-label='Stop reply']")
+
+
+async def test_a_side_question_shows_above_the_message_box(page, monkeypatch):
+    monkeypatch.setenv("FAKE_FORK", "1")
+    await show(page, await new_chat(page, "slow"))
+    await page.wait_for_selector(".chat-screen .ab")
+    await say(page, "one")
+    await page.wait_for_selector(".msg-ai >> text=Working")
+    await say(page, "/btw how far are you?")
+    await page.wait_for_selector(".aside >> text=Aside: how far are you?")
+    assert await page.locator(".msg-user").count() == 1
+    await page.click("[aria-label='Close side question']")
+    await page.wait_for_selector(".aside", state="detached")
