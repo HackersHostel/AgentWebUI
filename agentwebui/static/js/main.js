@@ -123,7 +123,8 @@ function App() {
     const offline = () => store.set({ offline: true });
     window.addEventListener('online', online);
     window.addEventListener('offline', offline);
-    const poll = setInterval(() => { if (store.get().signedIn && !document.hidden) loadChats(); }, 15000);
+    // Also in a background tab: the symbol on its icon says that a chat needs you.
+    const poll = setInterval(() => { if (store.get().signedIn) loadChats(); }, 15000);
     const quotaPoll = setInterval(() => { if (store.get().signedIn && !document.hidden) refreshKnownQuotas(); }, 60000);
     return () => { window.removeEventListener('keydown', onKey); clearInterval(poll); clearInterval(quotaPoll); };
   }, []);
