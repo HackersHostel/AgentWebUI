@@ -50,10 +50,10 @@ async def test_the_sidebar_can_be_resized(page):
 
 @pytest.fixture
 async def page(settings_for, aiohttp_server, tmp_path):
-    """The home page, open in Chromium, with an agent that echoes and one that never finishes. An error that nothing
-    in the client caught fails the test."""
+    """The home page, open in Chromium, with an agent that echoes, one that never finishes and one that asks. An
+    error that nothing in the client caught fails the test."""
     agents = tuple(Agent(mode, mode.title(), ("env", f"FAKE_MODE={mode}", sys.executable, FAKE_AGENT), str(tmp_path))
-                   for mode in ("echo", "slow"))
+                   for mode in ("echo", "slow", "full"))
     server = await aiohttp_server(create_app(replace(settings_for(), agents=agents)))
     async with playwright.async_playwright() as p:
         browser = await p.chromium.launch()
@@ -66,6 +66,40 @@ async def page(settings_for, aiohttp_server, tmp_path):
         yield page
         await browser.close()
     assert errors == []
+
+
+ICON = "document.querySelector('link[rel=icon]').getAttribute('href')"
+
+
+async def test_the_tab_icon_shows_that_a_chat_waits_for_you(page):
+    plain = await page.evaluate(ICON)
+    asking, other = await new_chat(page, "full"), await new_chat(page, "echo")
+    # A question: "?"
+    await show(page, other)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.fill("#composer", PICK)
+    await page.press("#composer", "Enter")
+    await page.wait_for_function(f"{ICON}.startsWith('data:image/png')", polling=100)
+    question = await page.evaluate(ICON)
+    # An approval goes first: "!"
+    await show(page, asking)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.fill("#composer", "write it")
+    # It comes while the tab is in the background, where the page gets no animation frames.
+    await page.evaluate("() => { window.frames_ = window.requestAnimationFrame; window.requestAnimationFrame = () => 0; }")
+    await page.press("#composer", "Enter")
+    await page.wait_for_function(f"![{plain!r}, {question!r}].includes({ICON})", polling=100)
+    await page.evaluate("() => { window.requestAnimationFrame = window.frames_; }")
+    assert (await page.evaluate(ICON)).startswith("data:image/png")
+    await page.click(".perm button:has-text('Allow once')")
+    await page.wait_for_function(f"{ICON} === {question!r}", polling=100)
+    # Answering the question clears it.
+    await show(page, other)
+    await page.wait_for_selector(".chat-screen .ab")
+    await page.wait_for_selector("[aria-label='Stop reply']", state="detached")
+    await page.fill("#composer", "A")
+    await page.press("#composer", "Enter")
+    await page.wait_for_function(f"{ICON} === {plain!r}", polling=100)
 
 
 async def new_chat(page, agent: str) -> str:
