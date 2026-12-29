@@ -1,5 +1,5 @@
 // New chat home (Home board): greeting, the big composer, starters and recent chats. A temporary chat starts here too.
-import { html, useState, useEffect, store, useStore, greeting, ago, navigate, basename, cx, local } from './lib.js';
+import { html, useState, useEffect, useRef, api, store, useStore, greeting, ago, navigate, basename, cx, local } from './lib.js';
 import { Icon } from './icons.js';
 import { Logo, targetLogo } from './logos.js';
 import { BrandLogo } from './brand.js';
@@ -24,16 +24,33 @@ export function Home() {
   const [project, setProject] = useState(draftProject || null);
   const temporary = !!draftTemporary;
   const chosen = projects.find((p) => p.id === project);
+  const picked = useRef(!!(draftCwd || chosen?.folder));  // a folder someone chose stays; else it follows FOLDER_COMMAND
+  const current = useRef('');
   const providerKey = info?.agent?.provider?.current || '';
   useEffect(() => { if (draftTarget) setTarget(draftTarget); }, [draftTarget]);
   useEffect(() => { if (draftProject !== undefined) setProject(draftProject); }, [draftProject]);
   useEffect(() => {
     if (!info?.agent) return;
-    setCwd(store.get().draftCwd || chosen?.folder || info.agent.cwd);
+    picked.current = !!(store.get().draftCwd || chosen?.folder);
+    setCwd(store.get().draftCwd || chosen?.folder || current.current || info.agent.cwd);
     setAgentConfig(startingConfig(info.agent.id));
     store.set({ draftCwd: null });
   }, [target]);
   useEffect(() => { if (info?.agent) setAgentConfig(startingConfig(info.agent.id)); }, [providerKey]);
+  useEffect(() => {
+    if (!config?.folder_command || !info?.agent) return undefined;
+    const ask = async () => {
+      if (picked.current || document.hidden) return;
+      const { folder } = await api('/api/folder').catch(() => ({}));
+      if (!folder || picked.current) return;
+      current.current = folder;
+      setCwd(folder);
+    };
+    ask();
+    window.addEventListener('focus', ask);
+    const timer = setInterval(ask, 5000);
+    return () => { window.removeEventListener('focus', ask); clearInterval(timer); };
+  }, [target, !!config?.folder_command]);
   useEffect(() => { if (!target && config) setTarget(defaultTarget()); }, [config]);
   // A project brings its folder and its default agent or model.
   const pickProject = (id) => {
@@ -41,6 +58,7 @@ export function Home() {
     store.set({ draftProject: id });
     const p = projects.find((x) => x.id === id);
     if (p?.target && describeTarget(p.target, config) && !describeTarget(p.target, config).missing) setTarget(p.target);
+    picked.current = !!p?.folder;
     if (p?.folder) setCwd(p.folder);
   };
   const setDraft = (next) => { setAgentConfig(next); if (info?.agent) local.set(`agentConfig:${info.agent.id}`, next); };
@@ -70,7 +88,7 @@ export function Home() {
               <p>${nothing ? 'Connect a model or an agent in .env to start.' : 'Ask anything, or hand a task to an agent.'}</p>`}
         </div>
         ${nothing ? html`<${NoModels} />` : html`
-          <${Composer} big target=${target} onTarget=${(t) => { setTarget(t); store.set({ draftTarget: t }); }} cwd=${cwd} onCwd=${setCwd}
+          <${Composer} big target=${target} onTarget=${(t) => { setTarget(t); store.set({ draftTarget: t }); }} cwd=${cwd} onCwd=${(folder) => { picked.current = true; setCwd(folder); }}
             agentConfig=${agentConfig} onAgentConfig=${setDraft} project=${project} onProject=${pickProject} temporary=${temporary} />
           <div class="starters">${STARTERS.map((s) => html`<button class="chip big" key=${s[1]} onClick=${starter(s)}><${Icon} name=${s[0]} size=${15} />${s[1]}</button>`)}</div>`}
         ${recent.length > 0 && !temporary && html`<div class="recent">

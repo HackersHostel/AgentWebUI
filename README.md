@@ -130,6 +130,8 @@ agent. An agent runs as you, with its own sign-in, so it must be signed in for t
 the Files page shows `WORKSPACE_DIR` (or your home folder) and each agent's `AGENT_<ID>_CWD`, and agent chats may only
 work inside those. Set `WORKSPACE_DIR=~/code` or `FILES_ROOTS=~/code` to keep the Files page and new agent chats to
 that folder. It doesn't fence the agent in: an agent you allow to run commands can reach whatever your user can.
+With `FOLDER_COMMAND` a new chat starts in the folder that command prints, such as the project open in your editor. A
+folder you choose above the message box wins.
 
 **Check that it started.** It logs what it found, then the address:
 

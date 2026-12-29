@@ -8,6 +8,7 @@ Agents:  AGENT_<ID>_COMMAND (an ACP agent's command line), AGENT_<ID>_NAME, AGEN
          AGENT_<ID>_LOGO (a file path or an https:// URL),
          AGENT_<ID>_OUTPUT (optional command that prints a background task's output; see tasks.py)
 Files:   FILES_ROOTS (folders the file manager may open and agents may work in; else WORKSPACE_DIR and agent folders)
+         FOLDER_COMMAND (prints the folder a new agent chat starts in)
 A value may name another variable as ${NAME}, so keys can stay in the shell environment.
 """
 from __future__ import annotations
@@ -79,6 +80,7 @@ class Settings:
     frame_ancestors: tuple[str, ...] = ()  # pages that may show this one in a frame; else only this server
     lock_model: bool = False  # the agent's model is set in .env, not in the page
     lock_folder: bool = False  # agent chats always work in the agent's folder
+    folder_command: tuple[str, ...] = ()  # prints the folder a new agent chat starts in, asked while the page shows one
 
     def provider(self, provider_id: str) -> Provider | None:
         return next((p for p in self.providers if p.id == provider_id), None)
@@ -171,7 +173,8 @@ def load(env_file: Path | None = None, environ: dict[str, str] | None = None) ->
         host=env.get("HOST", "127.0.0.1"), port=port, data_dir=Path(env.get("DATA_DIR", "data")),
         password=env.get("PASSWORD", ""), login_email=env.get("LOGIN_EMAIL", "").strip().lower(), user_name=env.get("USER_NAME", "").strip()[:60],
         system_prompt=env.get("SYSTEM_PROMPT", ""),
-        workspace=os.path.expanduser(workspace), agent_idle_minutes=idle,
+        workspace=os.path.expanduser(workspace), folder_command=tuple(shlex.split(env.get("FOLDER_COMMAND", ""))),
+        agent_idle_minutes=idle,
         providers=tuple(providers), agents=tuple(agents), files_roots=roots,
         trust_proxy=_yes(env.get("TRUST_PROXY", "")), notify_webhook=env.get("NOTIFY_WEBHOOK", "").strip(),
         rich_replies=_yes(env.get("RICH_REPLIES", "true")), upload_mb=max(upload_mb, 1),

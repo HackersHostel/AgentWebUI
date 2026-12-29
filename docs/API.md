@@ -58,6 +58,7 @@ curl -b jar http://127.0.0.1:3000/api/chats
 | Route | What it does |
 |---|---|
 | `GET /api/config` | Models, providers, agents (with their cached options), shared folders, brand and limits. `?refresh=1` asks the providers for their models again. |
+| `GET /api/folder` | The folder `FOLDER_COMMAND` prints now: `{"folder": "/home/me/code/app"}`, or `""` when it fails or names a folder this server doesn't share |
 | `GET /api/agents/{id}/options` | The agent's options (models, effort, toggles): cached, or by starting the agent once. `?refresh=1` asks again. |
 | `GET /api/agents/{id}/logo` | The file set with `AGENT_<ID>_LOGO`. The agent's `logo` in `GET /api/config` says where its logo is; it's empty when none is set or the file is missing. |
 | `GET /api/agents/{id}/quota` | The agent's last reported quota and `quotaStale`. `?refresh=1` asks a running agent for a fresh quota first; it never starts a stopped one. |

@@ -14,6 +14,7 @@ change settings or behavior, and its entry says how.
   **Settings › Chat** changes the number or turns the limit off.
 - `AGENT_<ID>_MODE`: new chats with that agent start in this mode (its id or name, e.g. "Accept all edits") instead of
   the agent's own default.
+- `FOLDER_COMMAND`: a new agent chat starts in the folder this command prints, such as the project open in your editor.
 - **Open** on a file a reply hands you: Markdown is shown rendered and any other text as it is, HTML included, with Copy
   and Download.
 - Account quota from ACP agents: when an agent advertises `quota` (Codex does for ChatGPT subscriptions), the
