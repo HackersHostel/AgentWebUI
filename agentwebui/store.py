@@ -10,7 +10,12 @@ import secrets
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chats (
@@ -86,15 +91,21 @@ COLUMNS = {
               ("leaf", "INTEGER NOT NULL DEFAULT 0"),
               ("asks", "INTEGER NOT NULL DEFAULT 0"),
               ("unread", "INTEGER NOT NULL DEFAULT 0"),
-              ("queue", "TEXT NOT NULL DEFAULT '[]'")],
+              ("queue", "TEXT NOT NULL DEFAULT '[]'"),
+              ("answering", "TEXT NOT NULL DEFAULT ''"),  # the server whose reply is running
+              ("server", "TEXT NOT NULL DEFAULT ''")],  # the server that replied last
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
 }
 CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
-               "unread", "queue")
+               "unread", "queue", "server")
 
 
 class Store:
     def __init__(self, path: Path | str) -> None:
+        self.server = secrets.token_hex(8)  # names this process where several share the file
+        # The servers that run now, each with a file it keeps locked. None: this system can't tell, so there is only one.
+        self.servers = Path(path).parent / "servers" if fcntl and str(path) != ":memory:" else None
+        self.lock: IO[str] | None = None
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
@@ -120,6 +131,10 @@ class Store:
 
     def close(self) -> None:
         self.db.close()
+        if self.lock and self.servers:
+            (self.servers / self.server).unlink(missing_ok=True)
+            self.lock.close()
+            self.lock = None
 
     # --- chats ---
     def list_chats(self) -> list[dict[str, Any]]:
@@ -205,13 +220,69 @@ class Store:
         self.db.execute("UPDATE chats SET replying = ? WHERE id = ?", (message_id, chat_id))
 
     def interrupted(self) -> list[tuple[str, int]]:
-        """The chats whose reply never ended, each with the message it was for. Only right before any reply starts."""
-        return [(row["id"], row["replying"]) for row in self.db.execute("SELECT id, replying FROM chats WHERE replying")]
+        """The chats whose reply never ended because its server is gone, each with the message it was for. A chat is
+        listed once, also when several servers ask."""
+        rows = self.db.execute("SELECT id, replying, answering FROM chats WHERE replying").fetchall()
+        return [(row["id"], row["replying"]) for row in rows if not self._runs(row["answering"]) and self.db.execute(
+            "UPDATE chats SET replying = 0, answering = '' WHERE id = ? AND replying = ? AND answering = ?",
+            tuple(row)).rowcount]
 
-    def queues(self) -> dict[str, list[dict[str, Any]]]:
-        """The messages that were still waiting to be sent, by chat."""
-        rows = self.db.execute("SELECT id, queue FROM chats WHERE queue != '[]'")
-        return {row["id"]: json.loads(row["queue"]) for row in rows}
+    # --- several servers on one file: only one of them answers in a chat at a time ---
+    def claim(self, chat_id: str) -> bool:
+        """Take the chat for a reply. False while another server answers in it."""
+        self._announce()
+        row = self.db.execute("SELECT answering FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        if row is None or (row["answering"] != self.server and self._runs(row["answering"])):
+            return False
+        return self.db.execute("UPDATE chats SET answering = ? WHERE id = ? AND answering = ?",
+                               (self.server, chat_id, row["answering"])).rowcount > 0
+
+    def release(self, chat_id: str) -> None:
+        self.db.execute("UPDATE chats SET answering = '' WHERE id = ? AND answering = ?", (chat_id, self.server))
+
+    def elsewhere(self) -> set[str]:
+        """The chats another server is answering in."""
+        rows = self.db.execute("SELECT id, answering FROM chats WHERE answering NOT IN ('', ?)", (self.server,))
+        return {row["id"] for row in rows.fetchall() if self._runs(row["answering"])}
+
+    def continued(self, sessions: list[str]) -> set[tuple[str, str]]:
+        """Which of these agent sessions another server has gone on with, each with its agent."""
+        marks = ", ".join("?" * len(sessions))
+        rows = self.db.execute(f"SELECT target, session_id FROM chats WHERE session_id IN ({marks}) AND "
+                               "(answering NOT IN ('', ?) OR (answering = '' AND server NOT IN ('', ?)))",
+                               (*sessions, self.server, self.server))
+        return {(row["target"], row["session_id"]) for row in rows}
+
+    def _announce(self) -> None:
+        """Hold a lock for as long as this server runs. The system drops it when the process ends, however it ends."""
+        if self.lock or self.servers is None:
+            return
+        self.servers.mkdir(exist_ok=True)
+        new = self.servers / f".{self.server}"
+        self.lock = new.open("w")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            new.rename(self.servers / self.server)  # only now can another server find it, and it is locked
+            for left in self.servers.glob("[!.]*"):  # a server that was killed leaves its file
+                self._runs(left.name)
+        except OSError:  # a file system without locks
+            new.unlink(missing_ok=True)
+            self.servers = None
+
+    def _runs(self, server: str) -> bool:
+        if server == self.server:
+            return True
+        if not server or self.servers is None:
+            return False
+        try:
+            with (self.servers / server).open() as file:
+                fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        (self.servers / server).unlink(missing_ok=True)
+        return False
 
     # --- messages ---
     def _all(self, chat_id: str) -> list[dict[str, Any]]:
@@ -324,10 +395,15 @@ class Store:
         """Forget the tasks that ended."""
         self.db.execute("DELETE FROM tasks WHERE chat_id = ? AND state != 'running'", (chat_id,))
 
-    def lose_tasks(self) -> list[str]:
-        """After a restart: no agent is left that could report how a task ended. The chats that had one."""
-        chats = [row["chat_id"] for row in self.db.execute("SELECT DISTINCT chat_id FROM tasks WHERE state = 'running'")]
-        self.db.execute("UPDATE tasks SET state = 'lost', ended_at = ? WHERE state = 'running'", (time.time(),))
+    def lose_tasks(self, gone: bool = False, chat_id: str = "") -> list[str]:
+        """After a restart: no agent is left that could report how a task ended. The chats that had one. With `gone`,
+        only those whose server doesn't run any more; with `chat_id`, only that chat."""
+        rows = self.db.execute("SELECT DISTINCT chat_id, server FROM tasks JOIN chats ON chats.id = chat_id "
+                               "WHERE state = 'running'").fetchall()
+        chats = [row["chat_id"] for row in rows if chat_id in ("", row["chat_id"]) and not (gone and self._runs(row["server"]))]
+        for chat in chats:
+            self.db.execute("UPDATE tasks SET state = 'lost', ended_at = ? WHERE state = 'running' AND chat_id = ?",
+                            (time.time(), chat))
         return chats
 
     # --- projects ---
@@ -389,9 +465,10 @@ class Store:
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
     chat.pop("replying", None)  # only for a restart: the server knows what is running
-    chat.pop("queue", None)
     if "config" in chat:
         chat["config"] = json.loads(chat["config"] or "{}")
+    if "queue" in chat:
+        chat["queue"] = json.loads(chat["queue"])
     for key in ("pinned", "archived", "asks", "unread"):
         if key in chat:
             chat[key] = bool(chat[key])

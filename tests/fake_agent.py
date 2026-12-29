@@ -25,6 +25,8 @@ CONFIG = os.environ.get("FAKE_CONFIG", "")
 QUOTA = os.environ.get("FAKE_QUOTA", "")  # "", "1", "update", "refresh" or "fail" (every read after the first)
 LOG = os.environ.get("FAKE_LOG")
 SUGGEST = os.environ.get("FAKE_SUGGEST")
+CLOSE = os.environ.get("FAKE_CLOSE")  # set: it can close a session
+HOLD = os.environ.get("FAKE_HOLD")  # a folder: a session one process has open is refused to the others, as Codex does
 sessions: dict[str, str] = {}
 state: dict[str, dict] = {}  # per session: model, effort, fast
 failed: list[bool] = []
@@ -60,6 +62,15 @@ def session_result(session: str) -> dict:
         return {"models": {"currentModelId": state[session]["model"], "availableModels": [
             {"modelId": "opus", "name": "Opus"}, {"modelId": "sonnet", "name": "Sonnet"}]}}
     return {}
+
+
+def hold(session: str) -> bool:
+    if HOLD:
+        try:
+            os.close(os.open(os.path.join(HOLD, session), os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
+            return False
+    return True
 
 
 def quota_snapshot() -> dict:
@@ -166,10 +177,12 @@ def main() -> None:
                 with open(LOG, "a") as log:
                     log.write("wants suggestions\n")
             capabilities = {"loadSession": True, "promptCapabilities": {"image": True, "embeddedContext": True}}
+            if CLOSE:
+                capabilities["sessionCapabilities"] = {"close": {}}
             if QUOTA:
                 capabilities["quota"] = {}
             if FORK:
-                capabilities["sessionCapabilities"] = {"fork": {}, "delete": {}}
+                capabilities["sessionCapabilities"] = {**capabilities.get("sessionCapabilities", {}), "fork": {}, "delete": {}}
             send({"jsonrpc": "2.0", "id": number, "result": {
                 "protocolVersion": 1, "authMethods": [], "agentCapabilities": capabilities,
                 **({"_meta": {"steering": {"supported": True}}} if STEER else {})}})
@@ -184,6 +197,7 @@ def main() -> None:
         elif method == "session/new":
             session = f"sess-{len(sessions) + 1}"
             sessions[session] = params["cwd"]
+            hold(session)
             send({"jsonrpc": "2.0", "id": number, "result": {"sessionId": session, "modes": {
                 "currentModeId": "ask", "availableModes": MODES}, **session_result(session)}})
             note(session, {"sessionUpdate": "available_commands_update", "availableCommands": [
@@ -206,6 +220,13 @@ def main() -> None:
             send({"jsonrpc": "2.0", "id": number, "result": {}})
         elif method == "session/set_mode":
             set_mode(number, params)
+        elif method == "session/close" and CLOSE:
+            sessions.pop(params["sessionId"], None)
+            if HOLD:
+                os.unlink(os.path.join(HOLD, params["sessionId"]))
+            send({"jsonrpc": "2.0", "id": number, "result": {}})
+        elif method == "session/load" and not hold(params["sessionId"]):
+            send({"jsonrpc": "2.0", "id": number, "error": {"code": -32600, "message": "in use by another client"}})
         elif method == "session/load":
             sessions[params["sessionId"]] = params["cwd"]
             note(params["sessionId"], {"sessionUpdate": "agent_message_chunk",

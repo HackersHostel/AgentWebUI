@@ -164,6 +164,7 @@ class Session:
         self.own = ""  # the id of the turn the agent started itself
         self.late: tuple[str, str] | None = None  # such a turn that began just as a reply ended
         self.loading = False
+        self.forking = False  # a side question is taking a copy of it
         self.fresh = True  # no prompt sent yet in this session
         self.modes: dict[str, Any] | None = None  # {"current": id, "available": [{id, name, description}]}
         self.config: list[dict[str, Any]] | None = None  # the agent's configOptions, as received
@@ -455,8 +456,9 @@ class AgentProcess:
                 await proc.wait()
         self.sessions.clear()
 
-    async def open(self, cwd: str, session_id: str = "") -> tuple[str, Session, bool]:
-        """The chat's session: still open, reloaded, or new. The flag is True when earlier context was lost."""
+    async def open(self, cwd: str, session_id: str = "", wait: int = 0) -> tuple[str, Session, bool]:
+        """The chat's session: still open, reloaded, or new. The flag is True when earlier context was lost.
+        wait: seconds to go on trying a load the agent refuses, for another process to let go of the session."""
         await self.start()
         assert self.rpc
         self.last_used = time.monotonic()
@@ -474,10 +476,14 @@ class AgentProcess:
                 session.fresh = False
                 self._cache(session)
                 return session_id, session, False
-            except (RpcError, TimeoutError):
+            except (RpcError, TimeoutError) as exc:
                 self.sessions.pop(session_id, None)
+                again = wait > 0 and isinstance(exc, RpcError)
             finally:
                 session.loading = False
+            if again:
+                await asyncio.sleep(1)
+                return await self.open(cwd, session_id, wait - 1)
         try:
             result = await self.rpc.request("session/new", params)
         except (RpcError, TimeoutError) as exc:
@@ -500,6 +506,18 @@ class AgentProcess:
                 pass  # the agent keeps its own default
         self._cache(session)
         return new_id, session, bool(session_id)
+
+    async def forget(self, session_id: str) -> None:
+        """Let go of a session that another process has continued, so the next open() loads it with what was added."""
+        if self.sessions.pop(session_id, None) is None or self.rpc is None:
+            return
+        if "close" in (self.capabilities.get("sessionCapabilities") or {}):
+            try:
+                await self.rpc.request("session/close", {"sessionId": session_id}, timeout=15)
+            except (RpcError, TimeoutError) as exc:
+                log.debug("session/close in %s failed: %s", self.spec.id, exc)
+        elif not self.busy and not self.has_tasks:
+            await self.stop()  # without session/close only a new process reads the session again
 
     def _cache(self, session: Session) -> None:
         if session.config is not None and self.on_options:
@@ -624,7 +642,11 @@ class AgentProcess:
         session, branch = self.sessions[session_id], ""
         aside: dict[str, Any] = {"text": "", "tool": False}
         try:
-            result = await self.rpc.request("session/fork", {"sessionId": session_id, "cwd": session.cwd, "mcpServers": []})
+            session.forking = True
+            try:
+                result = await self.rpc.request("session/fork", {"sessionId": session_id, "cwd": session.cwd, "mcpServers": []})
+            finally:
+                session.forking = False
             branch = str((result or {}).get("sessionId") or "")
             if not branch:
                 raise AgentError(f"{self.spec.name} did not return a session")
