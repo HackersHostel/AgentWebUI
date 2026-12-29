@@ -511,6 +511,8 @@ function notifyWaiting(id) {
   if (prefs.inApp && !document.hidden && store.get().chat?.id !== id) toast(`${chatTitle(id)} is waiting for you.`, { action: 'Open', onAction: () => navigate(`#/c/${id}`) });
 }
 function notifyDone(id, live) {
+  // The saved reply has the error: by now it is gone from live, so that the page doesn't show it twice.
+  live = { ...live, error: live.error || live.lastReply?.meta?.error };
   const prefs = store.get().chatPrefs || {};
   const failed = !!live.error;
   if (failed ? !prefs.notifyFail : !prefs.notifyFinish) return;

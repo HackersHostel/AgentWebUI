@@ -23,7 +23,7 @@ export function ChatScreen() {
   useEffect(() => { stick.current = true; }, [chat?.id]);
   useEffect(() => {
     if (wasRunning.current && !live?.running) {
-      setAnnounce(live?.error ? 'The reply failed.' : 'Reply finished.');
+      setAnnounce(live?.error || live?.lastReply?.meta?.error ? 'The reply failed.' : 'Reply finished.');
       const { chatPrefs, voice } = store.get();
       if (chatPrefs.autoRead && !voice?.active && live?.lastReply?.content && !document.hidden) speak(live.lastReply.content);
     }

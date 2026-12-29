@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+from agentwebui.acp import AgentError, AgentProcess
 from agentwebui.config import Agent
 from agentwebui.server import create_app
 
@@ -42,6 +43,24 @@ async def new_chat(page, agent: str) -> str:
 
 async def show(page, chat: str) -> None:
     await page.evaluate("id => { location.hash = `#/c/${id}`; }", chat)
+
+
+async def test_a_failed_reply_is_announced_as_failed(page, monkeypatch):
+    async def fail(*_):
+        raise AgentError("out of order")
+    monkeypatch.setattr(AgentProcess, "prompt", fail)
+    chat, other = await new_chat(page, "echo"), await new_chat(page, "echo")
+    await show(page, chat)
+    await page.wait_for_selector(".chat-screen .ab")
+    await say(page, "hello")
+    await page.wait_for_selector("[aria-live] >> text=The reply failed.", state="attached")
+    await page.fill("#composer", "hello again")
+    # Send and leave at once, before the reply ends.
+    await page.evaluate("""id => {
+        document.querySelector('#composer').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        location.hash = `#/c/${id}`;
+    }""", other)
+    await page.wait_for_selector(".toast >> text=The reply in")
 
 
 async def say(page, text: str) -> None:

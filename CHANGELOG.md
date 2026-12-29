@@ -49,6 +49,8 @@ change settings or behavior, and its entry says how.
   its Deny button had focus, and when nothing on the page had focus.
 - Behind a proxy with its own login, the browser can load the web app manifest. Before, it asked for it without the
   login cookie and got the login page.
+- A failed reply is announced as failed, in the page's messages, browser notifications and to screen readers. Before,
+  they said that it finished.
 - In voice mode, "do not allow that", "don't approve" and "I refuse to allow that" deny a permission request. Before,
   they allowed it.
 - An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
