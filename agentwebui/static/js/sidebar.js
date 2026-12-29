@@ -100,6 +100,7 @@ function ChatRow({ chat, on, live, go }) {
   useEffect(() => { if (renaming) { input.current?.focus(); input.current?.select(); } }, [renaming]);
   const running = chat.running || live?.running;
   const waiting = chat.waiting || live?.waiting;
+  const unread = chat.unread && !running;
   const finish = async (save) => {
     const title = input.current?.value.trim();
     setRenaming(false);
@@ -119,7 +120,7 @@ function ChatRow({ chat, on, live, go }) {
     <a class=${cx('nav', on && 'on')} href=${`#/c/${chat.id}`} aria-current=${on ? 'page' : undefined}
       onClick=${(e) => { e.preventDefault(); go(); }} title=${agent ? `${title} · ${agent.name}` : title}>
       <span class="row-mark"><${Logo} name=${targetLogo(`${chat.kind}:${chat.target}`, store.get().config)} size=${14} icon=${chat.kind === 'agent' ? 'agent' : 'chat'} /></span>
-      <span class="t">${chat.title || 'New chat'}</span>
+      <span class=${cx('t', unread && 'unread')}>${chat.title || 'New chat'}${unread && html`<span class="sr"> (new reply)</span>`}</span>
       ${waiting
         ? html`<span class="flag wait" role="img" aria-label="Needs your approval" title="Needs your approval">!</span>`
         : running ? html`<span class="dot" title="Replying" style="background: var(--ac-tx)"></span>`

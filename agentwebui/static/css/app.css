@@ -34,6 +34,7 @@
 .row-wrap:hover .nav { background: var(--bg-hover); color: var(--tx); }
 .row-wrap:hover .nav.on { background: var(--bg-active); }
 .row-wrap .nav .dot { margin-right: 2px; }
+.nav .t.unread { font-weight: 650; color: var(--tx); }
 .rename { display: flex; align-items: center; height: 32px; padding: 0 4px 0 10px; border-radius: 8px; border: 1px solid var(--ac); background: var(--bg-input); }
 .rename input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--tx); font: inherit; font-size: 13.5px; }
 .side-foot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
