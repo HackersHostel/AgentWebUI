@@ -92,7 +92,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     setText('');
     setFiles([]);
     if (!chat) store.set({ draftText: '' });
-    const ok = running && chat ? await enqueue(chat.id, message, sent) : await send(message, { target, cwd: isAgent ? cwd : undefined, files: sent, config: isAgent ? agentConfig : undefined, project, temporary });
+    const ok = running && chat ? await enqueue(chat.id, message, sent) : await send(message, { target, cwd: isAgent ? cwd : undefined, files: sent, config: isAgent ? shownConfig(info.agent, agentConfig) : undefined, project, temporary });
     if (!ok) {
       // You may be in another chat by now, where this composer can't show the message again.
       if (chat && !chat.temporary && !area.current) drafts.set(chat.id, message, sent);
@@ -147,7 +147,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   const pickTarget = () => openPicker({ value: target, onPick: onTarget, chat, tab: chat && isAgent ? 'agents' : undefined });
   const roots = config?.roots || [];
   const currentProject = projects.find((p) => p.id === (chat ? chat.project_id : project));
-  const startVoice = () => store.set({ voice: { active: true, target: info?.name, send: (words) => send(words, { target, cwd: isAgent ? cwd : undefined, config: isAgent ? agentConfig : undefined, project, temporary }) } });
+  const startVoice = () => store.set({ voice: { active: true, target: info?.name, send: (words) => send(words, { target, cwd: isAgent ? cwd : undefined, config: isAgent ? shownConfig(info.agent, agentConfig) : undefined, project, temporary }) } });
 
   return html`<div class=${cx('composer', big && 'big', dragging && 'dragging')}
     onDragOver=${(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDragging(true); } }}
@@ -229,6 +229,14 @@ function agentOptions(chat, live, agent, draft) {
     if (o.type === 'boolean' ? typeof value === 'boolean' : optionChoices(o).some((c) => c.value === value)) return { ...o, currentValue: value };
     return o;
   });
+}
+
+// What a new chat is created with: the choices the bar shows. They can come from the agent's last session (another
+// browser, or an option changed in a chat) and not only from this browser's draft. The permission mode is left out:
+// the bar doesn't show it for a new chat, so one chat's mode must not carry over unseen.
+function shownConfig(agent, draft) {
+  const shown = (agentOptions(null, null, agent, draft) || []).filter((o) => o.category !== 'mode' && o.currentValue != null);
+  return shown.length ? Object.fromEntries(shown.map((o) => [o.id, o.currentValue])) : draft;
 }
 
 const CATEGORY_ORDER = { model: 0, thought_level: 1, model_config: 2 };
