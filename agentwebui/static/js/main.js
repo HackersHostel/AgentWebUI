@@ -4,6 +4,7 @@ import { applyPrefs, loadPrefs, loadChatPrefs } from './prefs.js';
 import { Sidebar, Rail } from './sidebar.js';
 import { Home } from './home.js';
 import { ChatScreen } from './chat.js';
+import { FileView } from './messages.js';
 import { Settings } from './settings.js';
 import { ModelPicker } from './picker.js';
 import { Palette, Shortcuts } from './palette.js';
@@ -34,6 +35,7 @@ function Overlay() {
     case 'project': return html`<${ProjectDialog} project=${overlay.project} moveChat=${overlay.moveChat} onClose=${close} />`;
     case 'move': return html`<${MoveDialog} chat=${overlay.chat} onClose=${close} />`;
     case 'image': return html`<${Lightbox} ...${overlay} onClose=${close} />`;
+    case 'text': return html`<${FileView} ...${overlay} onClose=${close} />`;
     default: return null;
   }
 }
