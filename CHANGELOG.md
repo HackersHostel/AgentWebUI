@@ -53,6 +53,8 @@ change settings or behavior, and its entry says how.
   they allowed it.
 - An agent's quota shows as last known when the agent stops right after reporting it. Before, it could still show as
   current.
+- A permission request shows what the agent says the command is for (Claude Code sends this). The opened tool row keeps
+  it above the command, instead of in the output's place until the command ends.
 - A permission request shows the whole command or input. Before, it was cut at 600 characters without a sign that
   anything was missing.
 - Switching to a chat whose reply is still running, or switching chats with the side panel open, no longer stops

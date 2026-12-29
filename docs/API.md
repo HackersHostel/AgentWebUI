@@ -193,9 +193,9 @@ expires after 600 seconds and the agent is told the request was cancelled.
 | `delta` | `text`: the next piece of the answer | As the answer streams |
 | `thought` | `text`: the next piece of reasoning | As the model or agent thinks |
 | `plan` | `part`: the whole plan, `{"type": "plan", "items": [{"text", "status"}]}` | When an agent's plan changes |
-| `tool` | `part`: the whole tool call, `{"id", "title", "kind", "status", "input", "locations", "output", "diffs", "seconds"}` | When an agent starts or updates a tool call |
+| `tool` | `part`: the whole tool call, `{"id", "title", "kind", "status", "input", "description", "locations", "output", "diffs", "seconds"}`; `description` is there when the agent says what the call is for | When an agent starts or updates a tool call |
 | `part` | `part`: a `file` the agent sent (`{"id", "name", "mime", "size"}`, or `path`/`url` for a link) or the `outputs` it changed (`{"paths"}`) | When an agent sends a file, and at the end |
-| `permission` | `part`: the question, its `options` and `expires_in` | When an agent asks before it acts |
+| `permission` | `part`: the question, its `options`, `expires_in`, and a `description` (empty when the agent gave none) | When an agent asks before it acts |
 | `permission_answered` | `part`: the same, with `state` (`answered`, `expired` or `cancelled`) and the `answer` | When it is answered or runs out |
 | `modes` | `modes`: `{"current", "available": [{"id", "name", "description"}]}` | At the start of an agent reply, and when the mode changes |
 | `config` | `config`: the agent's options with their current values; `modes` | At the start of an agent reply, and when an option changes |

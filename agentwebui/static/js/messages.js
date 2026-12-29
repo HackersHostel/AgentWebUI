@@ -298,6 +298,9 @@ function Plan({ part }) {
   </div>`;
 }
 
+// An agent can send output as one Markdown code block. It's shown in its own box, so the fence isn't needed.
+const unfenced = (text) => /^(`{3,})[^`\n]*\n([\s\S]*?)\n?\1\s*$/.exec(text)?.[2] ?? text;
+
 function ToolCall({ part }) {
   const failed = part.status === 'failed';
   const [open, setOpen] = useState(failed);
@@ -316,8 +319,9 @@ function ToolCall({ part }) {
       ${part.seconds != null && html`<span class="meta">${secs(part.seconds)}</span>`}
     </button>
     ${open && hasBody && html`
+      ${part.description && part.description !== part.title && html`<div class="bb sans">${part.description}</div>`}
       ${part.input && html`<div class="bb">${part.kind === 'execute' ? '$ ' : ''}${part.input}</div>`}
-      ${part.output && html`<div class="bb">${part.output}</div>`}
+      ${part.output && html`<div class="bb">${unfenced(part.output)}</div>`}
       ${part.diffs.map((d, i) => html`<${Diff} key=${i} diff=${d} />`)}
       ${!part.input && !part.output && !part.diffs.length && part.locations.length > 0 && html`<div class="bb">${part.locations.join('\n')}</div>`}`}
   </div>`;
@@ -388,7 +392,8 @@ function Permission({ part, chat, more }) {
       <span class="ico" style=${danger ? 'background: var(--bad-soft); color: var(--bad)' : 'background: var(--warn-soft); color: var(--warn)'}><${Icon} name=${command ? 'terminal' : danger ? 'delete' : 'shield'} /></span>
       <div style="flex: 1; min-width: 0">
         <div id=${`q-${part.id}`} style="font-size: 14px; font-weight: 600">${question}</div>
-        ${command && part.title && part.title !== part.input && html`<div style="font-size: 13px; color: var(--tx-2); margin-top: 2px">${part.title}</div>`}
+        ${command && part.title && part.title !== part.input && part.title !== part.description && html`<div style="font-size: 13px; color: var(--tx-2); margin-top: 2px">${part.title}</div>`}
+        ${part.description && html`<div style="font-size: 13px; color: var(--tx-2); margin-top: 2px; overflow-wrap: anywhere">${agent} says: ${part.description}</div>`}
         ${part.input && html`<div class="cmd">${command && html`<span style="color: var(--tx-3)">$ </span>`}${rel(part.input, chat.cwd)}</div>`}
         <div class="perm-notes"><span><${Icon} name="folder" size=${13} />In ${basename(chat.cwd)}</span><span><${Icon} name="waiting" size=${13} />Not allowed after 10 min without an answer</span></div>
       </div>
