@@ -60,6 +60,7 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the
   tab is closed. Before, they were lost.
 - Enter answers a permission request only through the button that has focus. Before, Enter allowed the request when
