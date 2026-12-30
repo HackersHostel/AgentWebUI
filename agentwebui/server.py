@@ -237,7 +237,7 @@ async def _watch(app: web.Application) -> None:
             _lose_tasks(app)
             held = {(agent, key): process for agent, process in app[AGENTS].processes.items()
                     for key, session in process.sessions.items()
-                    if session.turn is None and not session.loading and not session.forking}
+                    if session.turn is None and not session.loading}
             if held:
                 for found in store.continued([key for _, key in held]) & held.keys():
                     await held[found].forget(found[1])
@@ -636,7 +636,7 @@ def _live(app: web.Application, chat: dict[str, Any], elsewhere: set[str] | None
         elsewhere = app[STORE].elsewhere()
     return {**{k: v for k, v in chat.items() if k not in ("server", "answering", "queue")},
             "tasks": _tasks(store, chat["id"]), "running": turn is not None, "waiting": bool(turn and turn.waiting),
-            "temporary": chat["id"].startswith("t"), 
+            "temporary": chat["id"].startswith("t"),
             "queued": [] if chat["id"] in elsewhere else list(_waiting(app, chat)),
             "elsewhere": chat["id"] in elsewhere, "moved": chat["server"] not in ("", store.server)}
 
@@ -1245,16 +1245,22 @@ async def ask_aside(request: web.Request) -> web.Response:
         return _error(409, "only agents answer side questions")
     if not chat["session_id"]:
         return _error(409, "send a message first: a side question is about the conversation so far")
+    # Another server can have the session open, so don't load it here: Codex refuses that, but not to branch it.
+    store = request.app[STORE]
+    away = chat["server"] != store.server and store.runs(chat["server"])
     try:
-        if chat["session_id"] not in process.sessions:
+        if away:
+            await process.start()
+        elif chat["session_id"] not in process.sessions:
             if process.asides(chat["session_id"]) is False:
                 return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
             session_id, _, _ = await process.open(chat["cwd"], chat["session_id"])
             if session_id != chat["session_id"]:
                 return _error(409, f"{process.spec.name} does not remember this chat. Send a normal message instead.")
-        if not process.asides(chat["session_id"]):
+        can = process.asides(chat["session_id"])
+        if can is False or (can is None and not away):  # of a session that isn't open here, only the branch tells its modes
             return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
-        answer = await process.ask_aside(chat["session_id"], question)
+        answer = await process.ask_aside(chat["session_id"], question, chat["cwd"], chat["config"])
     except AgentError as exc:
         return _error(502, str(exc))
     return web.json_response({"answer": answer})
@@ -1708,7 +1714,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
                 raise AgentError(f"the agent {chat['target']!r} is no longer in .env")
             if moved:
                 await process.forget(chat["session_id"])  # what it remembers misses the other server's messages
-            session_id, session, lost = await process.open(chat["cwd"], chat["session_id"], HANDOVER if moved else 0)
+            session_id, session, lost = await process.open(chat["cwd"], chat["session_id"],
+                                                            HANDOVER if moved and store.runs(chat["server"]) else 0)
             if session_id != chat["session_id"]:
                 store.update_chat(chat["id"], touch=False, session_id=session_id)
                 chat["session_id"] = session_id

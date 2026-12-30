@@ -120,6 +120,30 @@ async def test_messages_that_wait_belong_to_the_chat_and_not_to_a_server(setting
     await stop(first)
 
 
+@pytest.mark.parametrize("mode", ["echo", "slow"])  # between replies, and while the other server answers
+async def test_a_side_question_about_a_chat_another_server_has_open(settings_for, client_for, monkeypatch, tmp_path, mode):
+    held = tmp_path / "held"
+    held.mkdir()
+    for key, value in {"FAKE_MODE": mode, "FAKE_CONFIG": "options", "FAKE_FORK": "1", "FAKE_CLOSE": "1",
+                       "FAKE_HOLD": str(held), "FAKE_LOG": str(tmp_path / "log")}.items():
+        monkeypatch.setenv(key, value)
+    first, second = await client_for(settings_for()), await client_for(settings_for())
+    chat = (await (await first.post("/api/chats", json={"target": "agent:fake", "config": {"model": "sonnet"}})).json())["id"]
+    reply = await first.post(f"/api/chats/{chat}/messages", json={"text": "go"})
+    await (events(reply) if mode == "echo" else _until(lambda: _busy(first)))
+    answer = await second.post(f"/api/chats/{chat}/aside", json={"text": "why?"})
+    assert (answer.status, await answer.json()) == (200, {"answer": "Aside: why? [sonnet]"})
+    assert "session/load" not in (tmp_path / "log").read_text() and not second.app[AGENTS].get("fake").sessions
+    if mode == "slow":
+        assert (await _listed(second, chat))["elsewhere"]
+        await first.post(f"/api/chats/{chat}/cancel")
+        await events(reply)
+
+
+async def _busy(client) -> bool:
+    return client.app[AGENTS].get("fake").busy
+
+
 async def _not_running(client, chat: str) -> bool:
     return not (await _listed(client, chat))["running"]
 

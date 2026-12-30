@@ -86,11 +86,11 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   const takeSuggestion = () => { setText(suggestion); area.current?.focus(); };
   const commands = isAgent ? (live?.commands || chat?.agent?.commands || []) : [];
   const slash = isAgent && /^\/\S*$/.test(text) ? withAside(commands, chat).filter((c) => `/${c.name}`.startsWith(text)) : [];
+  const question = isAgent && chat && withAside(commands).length > commands.length && /^\/btw\s+(\S[\s\S]*)$/.exec(text.trim())?.[1];
   useEffect(() => setHotCommand(0), [text]);
 
   const submit = async () => {
     const message = text.trim();
-    const question = isAgent && chat && withAside(commands).length > commands.length && /^\/btw\s+(\S[\s\S]*)$/.exec(message)?.[1];
     if (question) { dictation.stop(); setText(''); askAside(chat.id, question); return; }
     if ((!message && !files.length) || elsewhere || !target || busy.length) return;
     dictation.stop();
@@ -191,7 +191,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
       ${running
         ? html`<button class="round-send" aria-label="Stop reply" title="Stop  Esc" onClick=${() => stop(chat.id)}><span class="stop"></span></button>
           ${(text.trim() || files.length > 0) && html`<button class="round-send" aria-label="Send after this reply" title="Send after this reply  ↵" disabled=${busy.length > 0} onClick=${submit}><${Icon} name="send" /></button>`}`
-        : (text.trim() || files.length || !canDictate || !target) && html`<button class="round-send" aria-label="Send" title="Send  ↵" disabled=${(!text.trim() && !files.length) || !target || elsewhere || busy.length > 0} onClick=${submit}
+        : (text.trim() || files.length || !canDictate || !target) && html`<button class="round-send" aria-label="Send" title="Send  ↵" disabled=${(!text.trim() && !files.length) || !target || (elsewhere && !question) || busy.length > 0} onClick=${submit}
             style=${big ? 'width: 34px; height: 34px' : ''}><${Icon} name="send" /></button>`}
     </div>
     ${plus.open && html`<${Menu} anchor=${plus.ref} onClose=${plus.close} label="Add" width=${230}>

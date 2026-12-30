@@ -164,7 +164,6 @@ class Session:
         self.own = ""  # the id of the turn the agent started itself
         self.late: tuple[str, str] | None = None  # such a turn that began just as a reply ended
         self.loading = False
-        self.forking = False  # a side question is taking a copy of it
         self.fresh = True  # no prompt sent yet in this session
         self.modes: dict[str, Any] | None = None  # {"current": id, "available": [{id, name, description}]}
         self.config: list[dict[str, Any]] | None = None  # the agent's configOptions, as received
@@ -635,27 +634,26 @@ class AgentProcess:
         session = self.sessions.get(session_id)
         return bool(session.read_only_mode()) if session else None
 
-    async def ask_aside(self, session_id: str, question: str) -> str:
+    async def ask_aside(self, session_id: str, question: str, cwd: str, choices: dict[str, Any]) -> str:
         """Ask a branch of the conversation, so the chat itself never sees the question. The branch is read-only, gets
-        no permissions, is stopped when it starts a tool, and is deleted after the answer."""
+        no permissions, is stopped when it starts a tool, and is deleted after the answer. The session can be open in
+        another process instead of this one; the chat's stored `choices` say which model it uses then."""
         assert self.rpc
-        session, branch = self.sessions[session_id], ""
+        branch = ""
+        if session := self.sessions.get(session_id):
+            choices = {o["id"]: o["currentValue"] for o in session.config or []}
         aside: dict[str, Any] = {"text": "", "tool": False}
         try:
-            session.forking = True
-            try:
-                result = await self.rpc.request("session/fork", {"sessionId": session_id, "cwd": session.cwd, "mcpServers": []})
-            finally:
-                session.forking = False
+            result = await self.rpc.request("session/fork", {"sessionId": session_id, "cwd": cwd, "mcpServers": []})
             branch = str((result or {}).get("sessionId") or "")
             if not branch:
                 raise AgentError(f"{self.spec.name} did not return a session")
             self.early.pop(branch, None)
             self.branches[branch] = aside
-            copy = Session(session.cwd, self.spec.models)
+            copy = Session(cwd, self.spec.models)
             copy.set_modes(result.get("modes"))
             copy.set_options(result)
-            await self._same_model(session, branch, copy)
+            await self._same_model(choices, branch, copy)
             await self._read_only(branch, copy)
             await self.rpc.request("session/prompt", {"sessionId": branch, "prompt": [
                 {"type": "text", "text": ASIDE_NOTE}, {"type": "text", "text": question}]}, timeout=ASIDE_WAIT)
@@ -689,13 +687,12 @@ class AgentProcess:
         if now != mode or self.branches[branch].get("mode", mode) != mode:
             raise AgentError(f"{self.spec.name} did not take its read-only mode for the side question")
 
-    async def _same_model(self, session: Session, branch: str, copy: Session) -> None:
+    async def _same_model(self, choices: dict[str, Any], branch: str, copy: Session) -> None:
         """A branch can start with the agent's default model instead of the chat's."""
-        for option in session.config or []:
-            mine = copy.option(option["id"])
-            if option.get("category") != "model" or mine is None or mine["currentValue"] == option["currentValue"]:
+        for option in list(copy.config or []):
+            value = choices.get(option["id"])
+            if option.get("category") != "model" or value in (None, option["currentValue"]):
                 continue
-            value = option["currentValue"]
             try:
                 if copy.legacy_model:
                     await self.rpc.request("session/set_model", {"sessionId": branch, "modelId": value})  # type: ignore[union-attr]

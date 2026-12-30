@@ -223,7 +223,7 @@ class Store:
         """The chats whose reply never ended because its server is gone, each with the message it was for. A chat is
         listed once, also when several servers ask."""
         rows = self.db.execute("SELECT id, replying, answering FROM chats WHERE replying").fetchall()
-        return [(row["id"], row["replying"]) for row in rows if not self._runs(row["answering"]) and self.db.execute(
+        return [(row["id"], row["replying"]) for row in rows if not self.runs(row["answering"]) and self.db.execute(
             "UPDATE chats SET replying = 0, answering = '' WHERE id = ? AND replying = ? AND answering = ?",
             tuple(row)).rowcount]
 
@@ -232,7 +232,7 @@ class Store:
         """Take the chat for a reply. False while another server answers in it."""
         self._announce()
         row = self.db.execute("SELECT answering FROM chats WHERE id = ?", (chat_id,)).fetchone()
-        if row is None or (row["answering"] != self.server and self._runs(row["answering"])):
+        if row is None or (row["answering"] != self.server and self.runs(row["answering"])):
             return False
         return self.db.execute("UPDATE chats SET answering = ? WHERE id = ? AND answering = ?",
                                (self.server, chat_id, row["answering"])).rowcount > 0
@@ -243,7 +243,7 @@ class Store:
     def elsewhere(self) -> set[str]:
         """The chats another server is answering in."""
         rows = self.db.execute("SELECT id, answering FROM chats WHERE answering NOT IN ('', ?)", (self.server,))
-        return {row["id"] for row in rows.fetchall() if self._runs(row["answering"])}
+        return {row["id"] for row in rows.fetchall() if self.runs(row["answering"])}
 
     def continued(self, sessions: list[str]) -> set[tuple[str, str]]:
         """Which of these agent sessions another server has gone on with, each with its agent."""
@@ -264,12 +264,13 @@ class Store:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             new.rename(self.servers / self.server)  # only now can another server find it, and it is locked
             for left in self.servers.glob("[!.]*"):  # a server that was killed leaves its file
-                self._runs(left.name)
+                self.runs(left.name)
         except OSError:  # a file system without locks
             new.unlink(missing_ok=True)
             self.servers = None
 
-    def _runs(self, server: str) -> bool:
+    def runs(self, server: str) -> bool:
+        """Whether that server still runs."""
         if server == self.server:
             return True
         if not server or self.servers is None:
@@ -400,7 +401,7 @@ class Store:
         only those whose server doesn't run any more; with `chat_id`, only that chat."""
         rows = self.db.execute("SELECT DISTINCT chat_id, server FROM tasks JOIN chats ON chats.id = chat_id "
                                "WHERE state = 'running'").fetchall()
-        chats = [row["chat_id"] for row in rows if chat_id in ("", row["chat_id"]) and not (gone and self._runs(row["server"]))]
+        chats = [row["chat_id"] for row in rows if chat_id in ("", row["chat_id"]) and not (gone and self.runs(row["server"]))]
         for chat in chats:
             self.db.execute("UPDATE tasks SET state = 'lost', ended_at = ? WHERE state = 'running' AND chat_id = ?",
                             (time.time(), chat))
