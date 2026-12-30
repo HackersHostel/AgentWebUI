@@ -375,7 +375,7 @@ Install each agent and sign it in as the user that runs AgentWebUI (`sudo -iu ag
 |---|---|---|---|---|
 | Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude`, then `/login` | `npx -y @agentclientprotocol/claude-agent-acp` | The install script and the Docker image install the adapter, so there it is `claude-agent-acp` |
 | Codex | `npm install -g @openai/codex` | `codex login`; on a server without a browser, `codex login --device-auth` | `npx -y @agentclientprotocol/codex-acp` | Likewise `codex-acp` with the install script and the image |
-| Antigravity | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `agy acp --login` | `agy acp` | Needs a version with `agy acp` (`agy update`). `agy` must be on the server's `PATH` |
+| Antigravity | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `agy acp --login` | `agy acp` | Google sign-in only: `agy login` and API keys don't count. The installer puts `agy` in `~/.local/bin`; if that isn't on the server's `PATH`, as under systemd or Docker, write the full path |
 | Gemini CLI | `npm install -g @google/gemini-cli` | `gemini`, and sign in with Google; or set `GEMINI_API_KEY` | `gemini --acp` | Older versions take `--experimental-acp` instead; `gemini --help` shows which |
 | OpenCode | `npm install -g opencode-ai` | `opencode auth login` | `opencode acp` | `opencode` must be on the server's `PATH` |
 | Hermes | Its [install script](https://github.com/NousResearch/hermes-agent) | `hermes model` to choose a provider and model | `hermes acp` | Needs Hermes's ACP support; its docs say how to add it if `hermes acp` is missing |
