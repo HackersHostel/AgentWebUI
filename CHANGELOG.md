@@ -8,6 +8,7 @@ change settings or behavior, and its entry says how.
 
 ### Added
 
+- **Google Antigravity** as an agent (`AGENT_ANTIGRAVITY_COMMAND=agy acp`), with its logo and a setup note.
 - **Continue with another agent** in a chat's menu: a copy of the chat with the agent you pick, which gets the text of
   the conversation with your first message there, as a record that asks for nothing and approves nothing.
 - A long chat opens with its newest 50 messages. Older ones load as you scroll up, or all at once with **Load all**.
