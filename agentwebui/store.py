@@ -6,9 +6,12 @@ the thread on screen (`leaf`). Editing a message or regenerating a reply adds a 
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import IO, Any
 
@@ -100,6 +103,22 @@ CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", 
                "unread", "queue", "server")
 
 
+@contextmanager
+def _one_at_a_time(folder: Path | None) -> Iterator[None]:
+    """Servers that start together set up the database one after the other. SQLite doesn't wait for another one to
+    switch to WAL, and two that both miss a column would both add it."""
+    if folder is None:
+        yield
+        return
+    lock = os.open(folder, os.O_RDONLY)
+    try:
+        with suppress(OSError):  # a file system without locks
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(lock)  # and with it the lock
+
+
 class Store:
     def __init__(self, path: Path | str) -> None:
         self.server = secrets.token_hex(8)  # names this process where several share the file
@@ -110,10 +129,11 @@ class Store:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA foreign_keys=ON")
-        self.db.executescript(SCHEMA)
-        self._migrate()
+        with _one_at_a_time(Path(path).parent if self.servers else None):
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA foreign_keys=ON")
+            self.db.executescript(SCHEMA)
+            self._migrate()
 
     def _migrate(self) -> None:
         for table, columns in COLUMNS.items():

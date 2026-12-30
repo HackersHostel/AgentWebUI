@@ -203,6 +203,31 @@ async def test_a_task_ends_when_the_chat_goes_on_in_another_server(settings_for,
     await _until(let_go)
 
 
+@pytest.mark.parametrize("upgrade", [False, True])
+async def test_servers_that_start_together_set_up_one_database(tmp_path, upgrade):
+    path = tmp_path / "chats.db"
+    if upgrade:  # a database from before the last column
+        old = Store(path)
+        old.db.execute("ALTER TABLE chats DROP COLUMN replying")
+        old.close()
+    servers = [subprocess.Popen([sys.executable, "-c", """if True:
+        import sys
+        from agentwebui.store import Store
+        print("ready", flush=True)
+        sys.stdin.readline()
+        Store(sys.argv[1]).create_chat("agent", "fake")""", str(path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        for _ in range(6)]
+    for server in servers:
+        assert await asyncio.to_thread(server.stdout.readline) == b"ready\n"
+    for server in servers:
+        server.stdin.write(b"\n")
+        server.stdin.flush()
+    assert [await asyncio.to_thread(server.wait, 20) for server in servers] == [0] * 6
+    store = Store(path)
+    assert len(store.list_chats()) == 6
+    store.close()
+
+
 async def test_only_one_of_several_servers_reports_a_lost_reply(tmp_path):
     first, second = Store(tmp_path / "chats.db"), Store(tmp_path / "chats.db")
     (tmp_path / "servers").mkdir()
