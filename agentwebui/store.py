@@ -96,7 +96,7 @@ COLUMNS = {
               ("unread", "INTEGER NOT NULL DEFAULT 0"),
               ("queue", "TEXT NOT NULL DEFAULT '[]'"),
               ("answering", "TEXT NOT NULL DEFAULT ''"),  # the server whose reply is running
-              ("server", "TEXT NOT NULL DEFAULT ''")],  # the server that replied last
+              ("server", "TEXT NOT NULL DEFAULT ''")],  # the server that replied last, or has its agent session open since
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
 }
 CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
@@ -248,14 +248,15 @@ class Store:
             tuple(row)).rowcount]
 
     # --- several servers on one file: only one of them answers in a chat at a time ---
-    def claim(self, chat_id: str) -> bool:
-        """Take the chat for a reply. False while another server answers in it."""
+    def claim(self, chat_id: str, column: str = "answering") -> bool:
+        """Take the chat for a reply. False while another server answers in it. With `server` as the column, take only
+        its agent session, to load it without a reply. False while the server that has it runs."""
         self._announce()
-        row = self.db.execute("SELECT answering FROM chats WHERE id = ?", (chat_id,)).fetchone()
-        if row is None or (row["answering"] != self.server and self.runs(row["answering"])):
+        row = self.db.execute(f"SELECT {column} AS now FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        if row is None or (row["now"] != self.server and self.runs(row["now"])):
             return False
-        return self.db.execute("UPDATE chats SET answering = ? WHERE id = ? AND answering = ?",
-                               (self.server, chat_id, row["answering"])).rowcount > 0
+        return self.db.execute(f"UPDATE chats SET {column} = ? WHERE id = ? AND {column} = ?",
+                               (self.server, chat_id, row["now"])).rowcount > 0
 
     def release(self, chat_id: str) -> None:
         self.db.execute("UPDATE chats SET answering = '' WHERE id = ? AND answering = ?", (chat_id, self.server))

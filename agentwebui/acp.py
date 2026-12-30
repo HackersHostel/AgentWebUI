@@ -342,6 +342,7 @@ class AgentProcess:
     def __init__(self, spec: Agent) -> None:
         self.spec = spec
         self.proc: asyncio.subprocess.Process | None = None
+        self.outdated = False  # another process went on with a session this one had open
         self.rpc: Rpc | None = None
         self.capabilities: dict[str, Any] = {}
         self.steers = False  # takes a message into a running reply
@@ -365,7 +366,7 @@ class AgentProcess:
 
     @property
     def busy(self) -> bool:
-        return bool(self.branches) or any(session.turn is not None for session in self.sessions.values())
+        return bool(self.branches) or any(session.turn is not None or session.loading for session in self.sessions.values())
 
     async def start(self) -> None:
         async with self.lock:
@@ -388,6 +389,7 @@ class AgentProcess:
             self.rpc.on_notification = self._notification
             self.rpc.on_close = self._closed
             self.sessions.clear()
+            self.outdated = False
             if self.quota is not None:
                 self.quota_stale = True
             try:
@@ -515,8 +517,14 @@ class AgentProcess:
                 await self.rpc.request("session/close", {"sessionId": session_id}, timeout=15)
             except (RpcError, TimeoutError) as exc:
                 log.debug("session/close in %s failed: %s", self.spec.id, exc)
-        elif not self.busy and not self.has_tasks:
-            await self.stop()  # without session/close only a new process reads the session again
+        else:
+            self.outdated = True  # without session/close only a new process reads the session again
+            await self.renew()
+
+    async def renew(self) -> None:
+        """Stop a process that remembers an old version of a session, as soon as nothing goes on in it."""
+        if self.running and self.outdated and not self.busy and not self.has_tasks:
+            await self.stop()
 
     def _cache(self, session: Session) -> None:
         if session.config is not None and self.on_options:

@@ -140,6 +140,76 @@ async def test_a_side_question_about_a_chat_another_server_has_open(settings_for
         await events(reply)
 
 
+@pytest.mark.parametrize("close", ["1", ""])
+async def test_a_side_question_after_a_restart_keeps_the_session_open(settings_for, client_for, monkeypatch, tmp_path, close):
+    log = tmp_path / "log"
+    for key, value in {"FAKE_MODE": "echo", "FAKE_CONFIG": "options", "FAKE_FORK": "1", "FAKE_CLOSE": close,
+                       "FAKE_LOG": str(log)}.items():
+        monkeypatch.setenv(key, value)
+    server = await client_for(settings_for())
+    chat = await _new(server)
+    await _say(server, chat, "one")
+    await server.close()
+    server = await client_for(settings_for())
+    assert (await server.post(f"/api/chats/{chat}/aside", json={"text": "why?"})).status == 200
+    await asyncio.sleep(1.5)  # long enough for a look at the other servers
+    assert server.app[AGENTS].get("fake").sessions
+    assert (await _say(server, chat, "two")).startswith("You said: two")
+    methods = log.read_text().split()
+    assert [methods.count(f"session/{name}") for name in ("new", "load")] == [1, 1] and methods.count("initialize") == 2
+
+
+@pytest.mark.parametrize("upgrade", [False, True])  # a chat from before the servers were noted has none
+async def test_a_chat_goes_on_where_another_server_only_asked_aside(settings_for, client_for, monkeypatch, tmp_path, upgrade):
+    log, held = tmp_path / "log", tmp_path / "held"
+    held.mkdir()
+    for key, value in {"FAKE_MODE": "echo", "FAKE_CONFIG": "options", "FAKE_FORK": "1", "FAKE_CLOSE": "1",
+                       "FAKE_HOLD": str(held), "FAKE_LOG": str(log)}.items():
+        monkeypatch.setenv(key, value)
+    gone = await client_for(settings_for())
+    chat = await _new(gone)
+    await _say(gone, chat, "one")
+    if upgrade:
+        gone.app[STORE].update_chat(chat, server="")
+    await gone.close()
+    first, second = await client_for(settings_for()), await client_for(settings_for())
+    for client in (first, second):  # the first one loads the session, so the second one can't
+        assert (await client.post(f"/api/chats/{chat}/aside", json={"text": "why?"})).status == 200
+    assert (await _say(second, chat, "two")).startswith("You said: two")
+    assert log.read_text().split().count("session/new") == 1  # another one would know nothing of the chat
+
+
+async def test_an_agent_that_cannot_close_a_session_starts_again_after_its_reply(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "slow")
+    first, second = await client_for(settings_for()), await client_for(settings_for())
+    moved, busy = await _new(first), await _new(first)
+
+    async def ask(chat: str):
+        reply = await first.post(f"/api/chats/{chat}/messages", json={"text": "go"})
+        await reply.content.readline()
+        await asyncio.sleep(0.3)
+        return reply
+
+    async def stop(chat: str, reply) -> None:
+        await first.post(f"/api/chats/{chat}/cancel")
+        await events(reply)
+
+    await stop(moved, await ask(moved))
+    reply = await ask(busy)
+    monkeypatch.setenv("FAKE_MODE", "echo")
+    assert await _say(second, moved, "two") == "You said: two"
+    await asyncio.sleep(1.5)  # long enough for a look at the other servers
+    agent = first.app[AGENTS].get("fake")
+    assert agent.running and agent.busy  # the reply in the other chat goes on
+    await stop(busy, reply)
+
+    async def stopped():
+        return not agent.running
+
+    await _until(stopped)
+    assert await _say(first, moved, "three") == "You said: three"
+
+
 async def _busy(client) -> bool:
     return client.app[AGENTS].get("fake").busy
 

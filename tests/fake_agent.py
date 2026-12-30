@@ -7,6 +7,7 @@ FAKE_SUGGEST: in "echo", the next message to suggest a moment after each reply, 
 ("always": to any client)."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import sys
@@ -64,12 +65,18 @@ def session_result(session: str) -> dict:
     return {}
 
 
+holding: dict = {}  # the sessions it has open, each with its locked file in HOLD
+
+
 def hold(session: str) -> bool:
-    if HOLD:
+    """Whether this process has the session to itself now. It lets go when it closes the session or ends."""
+    if HOLD and session not in holding:
+        file = open(os.path.join(HOLD, session), "w")
         try:
-            os.close(os.open(os.path.join(HOLD, session), os.O_CREAT | os.O_EXCL))
-        except FileExistsError:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
             return False
+        holding[session] = file
     return True
 
 
@@ -140,7 +147,7 @@ def on_branch(message: dict) -> bool:
     elif method == "session/set_mode":
         set_mode(number, params)
     elif method == "session/delete":
-        del sessions[session]
+        sessions.pop(session, None)  # it can be closed already
         send({"jsonrpc": "2.0", "id": number, "result": {}})
     else:
         said = text_of(params["prompt"][-1:])
@@ -222,8 +229,8 @@ def main() -> None:
             set_mode(number, params)
         elif method == "session/close" and CLOSE:
             sessions.pop(params["sessionId"], None)
-            if HOLD:
-                os.unlink(os.path.join(HOLD, params["sessionId"]))
+            if params["sessionId"] in holding:
+                holding.pop(params["sessionId"]).close()
             send({"jsonrpc": "2.0", "id": number, "result": {}})
         elif method == "session/load" and not hold(params["sessionId"]):
             send({"jsonrpc": "2.0", "id": number, "error": {"code": -32600, "message": "in use by another client"}})

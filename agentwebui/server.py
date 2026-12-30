@@ -235,6 +235,8 @@ async def _watch(app: web.Application) -> None:
         try:
             _close_interrupted(app)
             _lose_tasks(app)
+            for process in app[AGENTS].processes.values():
+                await process.renew()
             held = {(agent, key): process for agent, process in app[AGENTS].processes.items()
                     for key, session in process.sessions.items()
                     if session.turn is None and not session.loading}
@@ -1246,8 +1248,8 @@ async def ask_aside(request: web.Request) -> web.Response:
     if not chat["session_id"]:
         return _error(409, "send a message first: a side question is about the conversation so far")
     # Another server can have the session open, so don't load it here: Codex refuses that, but not to branch it.
-    store = request.app[STORE]
-    away = chat["server"] != store.server and store.runs(chat["server"])
+    _lose_tasks(request.app)  # of a server that is gone, before this one takes its place
+    away = not _store(request.app, chat["id"]).claim(chat["id"], "server")
     try:
         if away:
             await process.start()
