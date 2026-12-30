@@ -158,6 +158,7 @@ const AGENT_TYPES = [
   { id: 'codex', name: 'Codex', command: 'npx -y @agentclientprotocol/codex-acp', sub: 'Uses your codex login or OPENAI_API_KEY' },
   { id: 'hermes', name: 'Hermes', command: 'hermes acp', sub: 'Install Hermes with its ACP extra' },
   { id: 'pi', name: 'Pi', command: 'npx -y pi-acp', sub: 'Needs pi on your PATH' },
+  { id: 'antigravity', name: 'Antigravity', command: 'agy acp', sub: 'Sign in once with agy acp --login' },
   { id: 'gemini', name: 'Gemini CLI', command: 'gemini --experimental-acp', sub: 'Check gemini --help for the ACP flag' },
   { id: 'opencode', name: 'OpenCode', command: 'opencode acp', sub: 'Uses the models set up in OpenCode' },
 ];
