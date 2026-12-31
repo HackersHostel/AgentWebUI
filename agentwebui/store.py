@@ -86,11 +86,12 @@ COLUMNS = {
               ("leaf", "INTEGER NOT NULL DEFAULT 0"),
               ("asks", "INTEGER NOT NULL DEFAULT 0"),
               ("unread", "INTEGER NOT NULL DEFAULT 0"),
-              ("queue", "TEXT NOT NULL DEFAULT '[]'")],
+              ("queue", "TEXT NOT NULL DEFAULT '[]'"),
+              ("suggestion", "TEXT NOT NULL DEFAULT ''")],  # the next message its agent suggests
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
 }
 CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
-               "unread", "queue")
+               "unread", "queue", "suggestion")
 
 
 class Store:
@@ -212,6 +213,11 @@ class Store:
         """The messages that were still waiting to be sent, by chat."""
         rows = self.db.execute("SELECT id, queue FROM chats WHERE queue != '[]'")
         return {row["id"]: json.loads(row["queue"]) for row in rows}
+
+    def suggestion(self, chat_id: str) -> str:
+        """The next message its agent suggested, until a reply starts."""
+        row = self.db.execute("SELECT suggestion FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        return row["suggestion"] if row else ""
 
     # --- messages ---
     def _all(self, chat_id: str) -> list[dict[str, Any]]:
@@ -390,6 +396,7 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
     chat.pop("replying", None)  # only for a restart: the server knows what is running
     chat.pop("queue", None)
+    chat.pop("suggestion", None)
     if "config" in chat:
         chat["config"] = json.loads(chat["config"] or "{}")
     for key in ("pinned", "archived", "asks", "unread"):

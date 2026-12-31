@@ -254,6 +254,18 @@ async def test_a_suggested_message_fills_the_box_but_is_not_sent(page, monkeypat
     await page.wait_for_selector("#composer[placeholder='run the tests']")
 
 
+async def test_a_suggested_message_is_still_there_after_a_reload(page, monkeypatch):
+    monkeypatch.setenv("FAKE_SUGGEST", "run the tests")
+    monkeypatch.setenv("FAKE_SUGGEST_AFTER", "2")
+    await show(page, await new_chat(page, "echo"))
+    await page.wait_for_selector(".composer:not(.big)")
+    await say(page, "one fish")
+    await page.wait_for_selector(".msg-ai >> text=one fish")
+    for _ in range(2):  # right after the reply, when the suggestion still has to come, and later
+        await page.reload()
+        await page.wait_for_selector("#composer[placeholder='run the tests']")
+
+
 async def say(page, text: str) -> None:
     await page.fill("#composer", text)
     await page.press("#composer", "Enter")
