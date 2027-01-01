@@ -103,6 +103,9 @@ export function draftInProject(id) {
   store.set({ draftProject: id, draftTags: draftTags && [...new Set([...draftTags.filter((t) => !before.includes(t)), ...projectTags(id)])] });
 }
 
+// The tags the chat list is filtered by, without deleted ones.
+export const tagFilter = ({ tagFilter: ids, tags } = store.get()) => ids.filter((id) => tags.some((t) => t.id === id));
+
 export function targets(config = store.get().config) {
   if (!config) return [];
   const hidden = store.get().chatPrefs?.hiddenModels || {};
@@ -161,8 +164,10 @@ function forgetTemporary(id) {
   api(`/api/chats/${id}`, { method: 'DELETE' }).catch(() => {});
 }
 
+// A new chat starts with the tags the sidebar is filtered by, so it shows up there.
 export function newChat(target, { temporary = false, project = null } = {}) {
-  const patch = { draftTemporary: temporary, draftTags: null };
+  const filter = tagFilter();
+  const patch = { draftTemporary: temporary, draftTags: filter.length ? [...new Set([...filter, ...projectTags(project)])] : null };
   if (target) patch.draftTarget = target;
   if (project !== undefined) patch.draftProject = project;
   store.set(patch);

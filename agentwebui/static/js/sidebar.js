@@ -7,20 +7,23 @@ import { BrandLogo } from './brand.js';
 import { Menu, MenuItem, MenuSep, confirm, useToggle } from './ui.js';
 import { renameChat, deleteChat, openPalette, openPicker, toggleSidebar, newChat, pinChat, archiveChat, cloneChat, continueWith, chatTarget, exportChat } from './actions.js';
 import { startInProject } from './projects.js';
-import { updateChat } from './actions.js';
-import { ChatMenu, TagMarks, tagNames } from './tags.js';
+import { updateChat, tagFilter } from './actions.js';
+import { ChatMenu, TagFilter, TagFilterBar, TagMarks, hasTags, tagNames } from './tags.js';
 
 export function Sidebar({ drawer = false }) {
-  const { chats, route, config, live, projects } = useStore((s) => ({ chats: s.chats, route: s.route, config: s.config, live: s.live, projects: s.projects }));
+  const { chats, route, config, live, projects, filter } = useStore((s) => ({ chats: s.chats, route: s.route, config: s.config, live: s.live, projects: s.projects, filter: tagFilter(s).join() }));
   const [showArchived, setShowArchived] = useState(false);
   const [open, setOpen] = useState(() => local.get('openProjects', {}));
   const close = () => store.set({ drawer: false });
   const go = (hash) => { close(); navigate(hash); };
-  const active = chats.filter((c) => !c.archived);
-  const archived = chats.filter((c) => c.archived);
+  // With a filter: the chats with all of its tags in one list, those in projects too. One that waits for you always shows.
+  const wanted = filter && filter.split(',');
+  const shown = wanted ? chats.filter((c) => hasTags(c, wanted) || c.waiting || live[c.id]?.waiting) : chats;
+  const active = shown.filter((c) => !c.archived);
+  const archived = shown.filter((c) => c.archived);
   const pinned = active.filter((c) => c.pinned);
   const projectIds = new Set(projects.map((p) => p.id));
-  const loose = active.filter((c) => !c.pinned && !projectIds.has(c.project_id));
+  const loose = active.filter((c) => !c.pinned && (wanted || !projectIds.has(c.project_id)));
   const groups = [];
   for (const chat of loose) {
     const name = dayGroup(chat.updated_at);
@@ -49,8 +52,10 @@ export function Sidebar({ drawer = false }) {
     <div class="side-group" style="margin-top: 10px">
       ${config?.roots?.length > 0 && html`<button class=${cx('nav', route.name === 'files' && 'on')} onClick=${() => go('#/files')}><${Icon} name="folder" /><span class="t">Files</span></button>`}
       <button class="nav" onClick=${() => { close(); openPicker({ tab: 'agents' }); }}><${Icon} name="agent" /><span class="t">Agents</span>${agents.length > 0 && html`<span class="count">${agents.length}</span>`}</button>
+      <${TagFilter} chats=${chats.filter((c) => !!c.archived === showArchived)} />
       <button class="nav" onClick=${() => { close(); store.set({ overlay: { type: 'project' } }); }}><${Icon} name="layers" /><span class="t">New project</span></button>
     </div>
+    <${TagFilterBar} />
     <div class="side-list">
       ${drawer && agents.length > 0 && html`<div class="lbl">Agents</div>
         ${agents.map((a) => html`<button class="nav" key=${a.id} onClick=${() => { close(); newChat(`agent:${a.id}`); }}>
@@ -59,9 +64,9 @@ export function Sidebar({ drawer = false }) {
       ${showArchived ? html`
         <div class="lbl" style="display: flex; align-items: center"><span style="flex: 1">Archived</span>
           <button class="btn btn-g btn-sm" style="height: 22px; padding: 0 6px" onClick=${() => setShowArchived(false)}>Done</button></div>
-        ${archived.length === 0 && html`<div class="side-empty"><${Icon} name="archive" size=${18} />Nothing archived.</div>`}
+        ${archived.length === 0 && html`<div class="side-empty"><${Icon} name="archive" size=${18} />${wanted ? 'Nothing archived has these tags.' : 'Nothing archived.'}</div>`}
         ${archived.map(row)}` : html`
-        ${projects.length > 0 && html`<div class="lbl">Projects</div>
+        ${!wanted && projects.length > 0 && html`<div class="lbl">Projects</div>
           ${projects.map((p) => {
             const inside = active.filter((c) => c.project_id === p.id && !c.pinned);
             return html`<div key=${p.id}>
@@ -70,7 +75,7 @@ export function Sidebar({ drawer = false }) {
             </div>`;
           })}`}
         ${pinned.length > 0 && html`<div class="lbl">Pinned</div>${pinned.map(row)}`}
-        ${active.length === 0 && html`<div class="side-empty"><${Icon} name="chat" size=${18} />Your chats will show up here.</div>`}
+        ${active.length === 0 && html`<div class="side-empty"><${Icon} name="chat" size=${18} />${wanted ? 'No chat has all of these tags.' : 'Your chats will show up here.'}</div>`}
         ${groups.map((g) => html`<div key=${g.name}><div class="lbl">${g.name}</div>${g.chats.map(row)}</div>`)}
         ${archived.length > 0 && html`<button class="nav" style="margin-top: 8px; color: var(--tx-3)" onClick=${() => setShowArchived(true)}><${Icon} name="archive" /><span class="t">Archived</span><span class="count">${archived.length}</span></button>`}`}
     </div>

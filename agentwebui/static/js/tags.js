@@ -1,8 +1,8 @@
 // Tags: the marks in the chat list, the names in the chat's header, and the list that sets them in a chat's menu.
 import { html, useState, useEffect, useLayoutEffect, useRef, store, useStore, cx, navigate } from './lib.js';
 import { Icon } from './icons.js';
-import { Menu, MenuItem, MenuSep, useToggle } from './ui.js';
-import { saveTag, setTags, newChatTags } from './actions.js';
+import { Menu, MenuHead, MenuItem, MenuSep, useToggle } from './ui.js';
+import { saveTag, setTags, newChatTags, tagFilter } from './actions.js';
 
 // As TAG_COLORS in store.py. Each is a --tag-* color in tokens.css.
 export const TAG_COLORS = ['blue', 'green', 'orange', 'purple', 'red', 'teal', 'yellow', 'pink', 'gray'];
@@ -102,6 +102,37 @@ export function NewChatTags() {
       ${picked.length ? html`<span class="tag-marks">${picked.slice(0, 3).map((t) => html`<${TagMark} key=${t.id} color=${t.color} />`)}</span>` : html`<${Icon} name="tag" size=${14} />`}
       <span class="t">${picked.length === 1 ? names : picked.length ? `${picked.length} tags` : 'Tags'}</span></button>
     ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Tags" width=${230}><${TagList} value=${ids} onChange=${change} onClear=${() => change([])} /><//>`}`;
+}
+
+// The sidebar's filter: a row that opens the list of tags, and above the chats what they are filtered by. It is gone
+// after a reload, so no chat seems lost.
+const pick = (ids) => store.set({ tagFilter: ids });
+const useFilter = () => { const s = useStore((x) => ({ tags: x.tags, tagFilter: x.tagFilter })); return tagFilter(s); };
+export const hasTags = (chat, ids) => ids.every((id) => chat.tags?.includes(id));
+
+export function TagFilter({ chats }) {
+  const tags = useStore((s) => s.tags);
+  const filter = useFilter();
+  const menu = useToggle();
+  if (!tags.length) return null;
+  const count = (id) => chats.filter((c) => hasTags(c, [...filter, id])).length;
+  return html`<button class=${cx('nav', filter.length && 'on')} ref=${menu.ref} aria-haspopup="menu" aria-expanded=${menu.open} title="Show only chats with certain tags" onClick=${menu.toggle}>
+      <${Icon} name="tag" /><span class="t">Tags</span><span class="count">${tags.length}</span></button>
+    ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Show chats with" width=${230}><${MenuHead}>Show chats with<//>
+      <div class="tag-list">${tags.map((t) => { const on = filter.includes(t.id), n = count(t.id); return html`<button key=${t.id} class="mi" role="menuitemcheckbox" aria-checked=${String(on)}
+        disabled=${!on && !n} onClick=${() => pick(on ? filter.filter((id) => id !== t.id) : [...filter, t.id])}><span class=${cx('cb', on && 'on')}>${on && html`<${Icon} name="check" />`}</span>
+        <${TagMark} color=${t.color} /><span class="t">${t.name}</span><span class="k">${n}</span></button>`; })}</div>
+      <${MenuSep} />
+      ${filter.length > 0 && html`<${MenuItem} icon="close" onClick=${() => pick([])}>Show all chats<//>`}
+      <${MenuItem} icon="settings" onClick=${() => { store.set({ drawer: false }); navigate('#/settings/tags'); }}>Manage tags…<//><//>`}`;
+}
+
+export function TagFilterBar() {
+  const filter = useFilter();
+  if (!filter.length) return null;
+  return html`<div class="tag-filter" role="group" aria-label="Only chats with these tags"><div>${tagsOf(filter).map((t) => html`<button key=${t.id} class="tag" style=${tagColor(t.color)}
+      aria-label=${`Stop filtering by ${t.name}`} title=${t.name} onClick=${() => pick(filter.filter((id) => id !== t.id))}><${TagMark} color=${t.color} /><span class="t">${t.name}</span><${Icon} name="close" size=${12} /></button>`)}</div>
+    <button class="btn btn-g btn-sm" onClick=${() => pick([])}>Clear</button></div>`;
 }
 
 // The tags of something in a dialog. The list is drawn by the dialog itself, outside its box: see `TagFieldList`.
