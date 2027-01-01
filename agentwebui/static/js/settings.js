@@ -1,16 +1,17 @@
 // Settings (Settings · appearance, Settings · providers and Settings more boards). The server is configured in .env, so
 // the provider and agent forms write the lines to paste there; what is yours (chat, voice, notifications) is kept
 // in this browser.
-import { html, useState, useEffect, store, useStore, cx, navigate, copyText, api, providerGradient, AGENT_GRADIENT, mod, toast, local } from './lib.js';
+import { html, useState, useEffect, useRef, store, useStore, cx, navigate, copyText, api, providerGradient, AGENT_GRADIENT, mod, toast, local } from './lib.js';
 import { Icon } from './icons.js';
 import { Logo, agentLogo, providerLogo } from './logos.js';
 import { THEMES, SWATCHES, FONTS, CODES, SIZES, ACCENTS, setPrefs, customVars, setChatPrefs, resetEverything } from './prefs.js';
-import { loadConfig, followChecks, targets, defaultTarget } from './actions.js';
+import { loadConfig, followChecks, targets, defaultTarget, saveTag, deleteTag } from './actions.js';
 import { canDictate, canSpeak, voices, speak } from './voice.js';
-import { confirm } from './ui.js';
+import { Menu, MenuItem, confirm, useToggle } from './ui.js';
+import { TAG_COLORS, TagMark, TagPill, nextColor, tagColor } from './tags.js';
 
 const NAV = [
-  ['You', [['chat', 'chat', 'Chat'], ['appearance', 'palette', 'Appearance'], ['voice', 'mic', 'Voice'],
+  ['You', [['chat', 'chat', 'Chat'], ['appearance', 'palette', 'Appearance'], ['tags', 'tag', 'Tags'], ['voice', 'mic', 'Voice'],
     ['notifications', 'notification', 'Notifications'], ['keyboard', 'key', 'Keyboard']]],
   ['Connections', [['providers', 'plug', 'Providers'], ['workspaces', 'workspace', 'Workspaces & Git']]],
 ];
@@ -33,6 +34,7 @@ export function Settings() {
       ${section === 'voice' && html`<${Voice} />`}
       ${section === 'workspaces' && html`<${Workspaces} />`}
       ${section === 'appearance' && html`<${Appearance} />`}
+      ${section === 'tags' && html`<${Tags} />`}
       ${section === 'providers' && html`<${Providers} />`}
       ${section === 'notifications' && html`<${Notifications} />`}
       ${section === 'keyboard' && html`<${Keyboard} />`}
@@ -145,6 +147,51 @@ function Appearance() {
       </div>
     </section>
   <//>`;
+}
+
+const colorName = (color) => color[0].toUpperCase() + color.slice(1);
+
+function Tags() {
+  const { tags, chats } = useStore((s) => ({ tags: s.tags, chats: s.chats }));
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(null); // null: the color used least
+  const [editing, setEditing] = useState(null);
+  const colors = useToggle();
+  const next = color || nextColor(tags);
+  const add = async () => { if (name.trim() && await saveTag(null, { name, color: next })) { setName(''); setColor(null); } };
+  const used = (tag) => chats.filter((c) => c.tags?.includes(tag.id)).length;
+  const count = (n) => `${n} chat${n === 1 ? '' : 's'}`;
+  return html`<${Page} title="Tags" sub="Sort your chats your own way. A chat can have several tags, and every browser shows the same ones.">
+    <form class="tag-add" onSubmit=${(e) => { e.preventDefault(); add(); }}>
+      <label class="sr" for="tag-new">New tag name</label><input id="tag-new" class="inp" maxlength="40" autocomplete="off" placeholder="New tag name" value=${name} onInput=${(e) => setName(e.target.value)} />
+      <button type="button" class="btn" ref=${colors.ref} aria-haspopup="menu" aria-expanded=${colors.open} aria-label=${`Color: ${colorName(next)}`} onClick=${colors.toggle}>
+        <${TagMark} color=${next} />${colorName(next)}<${Icon} name="chevron-down" size=${13} /></button>
+      <button class="btn btn-p" disabled=${!name.trim()}>Add tag</button>
+    </form>
+    ${colors.open && html`<${Menu} anchor=${colors.ref} onClose=${colors.close} label="Color" width=${180}>
+      ${TAG_COLORS.map((c) => html`<${MenuItem} key=${c} radio checked=${c === next} onClick=${() => setColor(c)}><span class="tag-choice"><${TagMark} color=${c} />${colorName(c)}</span><//>`)}<//>`}
+    ${tags.length === 0 ? html`<div class="card empty-card">No tags yet. Add one here, or while you tag a chat: open its menu in the sidebar and pick Tags.</div>`
+      : html`<div class="card">${tags.map((tag) => (editing === tag.id ? html`<${EditTag} key=${tag.id} tag=${tag} onClose=${() => setEditing(null)} />`
+        : html`<div key=${tag.id} class="tag-row"><${TagPill} tag=${tag} /><span style="flex: 1"></span><span class="meta">${count(used(tag))}</span>
+          <button class="btn btn-g btn-sm" aria-label=${`Edit ${tag.name}`} onClick=${() => setEditing(tag.id)}>Edit</button>
+          <button class="ib" aria-label=${`Delete ${tag.name}`} title="Delete" onClick=${() => confirm({ title: `Delete the tag ${tag.name}?`, danger: true, action: 'Delete tag',
+            body: used(tag) ? `${count(used(tag))} will lose it. The chats themselves stay.` : 'No chat has it.', onConfirm: () => deleteTag(tag.id) })}><${Icon} name="delete" size=${15} /></button></div>`))}</div>`}
+  <//>`;
+}
+
+function EditTag({ tag, onClose }) {
+  const [name, setName] = useState(tag.name);
+  const [color, setColor] = useState(tag.color);
+  const input = useRef(null);
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  const save = async () => { if (name.trim() && await saveTag(tag.id, { name, color })) onClose(); };
+  return html`<form class="tag-row edit" onSubmit=${(e) => { e.preventDefault(); save(); }} onKeyDown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+    <${TagMark} color=${color} /><label class="sr" for="tag-name">Tag name</label>
+    <input id="tag-name" ref=${input} class="inp" maxlength="40" autocomplete="off" value=${name} onInput=${(e) => setName(e.target.value)} />
+    <span class="tag-colors" role="radiogroup" aria-label="Color">${TAG_COLORS.map((c) => html`<button type="button" key=${c} class=${cx('swatch', c === color && 'on')} role="radio"
+      aria-checked=${c === color} aria-label=${colorName(c)} title=${colorName(c)} style=${tagColor(c)} onClick=${() => setColor(c)}></button>`)}</span>
+    <button type="button" class="btn btn-g btn-sm" onClick=${onClose}>Cancel</button><button class="btn btn-p btn-sm" disabled=${!name.trim()}>Save</button>
+  </form>`;
 }
 
 const PROVIDER_TYPES = [

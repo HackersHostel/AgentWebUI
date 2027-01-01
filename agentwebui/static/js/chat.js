@@ -9,6 +9,7 @@ import { QuotaDetails } from './quota.js';
 import { chatTarget, describeTarget, toggleInspector, deleteChat, switchModel, newChat, openPicker, pinChat, archiveChat, cloneChat, continueWith,
   exportChat, updateChat, loadEarlier } from './actions.js';
 import { SystemState } from './states.js';
+import { ChatMenu, TagMarks, TagPills } from './tags.js';
 import { speak } from './voice.js';
 
 // A message is drawn again only when something it shows has changed, not at every word of a new reply.
@@ -152,15 +153,16 @@ function ChatHeader({ chat, live }) {
   const remove = () => confirm({ title: 'Delete this chat?', danger: true, action: 'Delete chat',
     body: `“${chat.title || 'New chat'}” and its messages are removed for good.`, onConfirm: () => deleteChat(chat.id) });
   const rename = () => store.set({ overlay: { type: 'rename', id: chat.id, title: chat.title || '' } });
-  const titleItems = chat.temporary ? html`<${MenuItem} icon="delete" danger onClick=${() => deleteChat(chat.id)}>Delete now<//>` : html`
+  const titleItems = (tags) => (chat.temporary ? html`<${MenuItem} icon="delete" danger onClick=${() => deleteChat(chat.id)}>Delete now<//>` : html`
     <${MenuItem} icon="edit" onClick=${rename}>Rename<//>
     <${MenuItem} icon="pin" onClick=${() => pinChat(chat.id, !chat.pinned)}>${chat.pinned ? 'Unpin' : 'Pin'}<//>
     <${MenuItem} icon="layers" onClick=${() => store.set({ overlay: { type: 'move', chat } })}>Move to project…<//>
+    ${tags}
     <${MenuItem} icon="clone" onClick=${() => cloneChat(chat.id)}>Clone<//>
     ${config?.agents.some((a) => `agent:${a.id}` !== chatTarget(chat)) && html`<${MenuItem} icon="agent" onClick=${() => continueWith(chat)}>Continue with another agent…<//>`}
     <${MenuItem} icon="archive" onClick=${() => archiveChat(chat.id, !chat.archived)}>${chat.archived ? 'Unarchive' : 'Archive'}<//>
     <${MenuSep} />
-    <${MenuItem} icon="delete" danger onClick=${remove}>Delete…<//>`;
+    <${MenuItem} icon="delete" danger onClick=${remove}>Delete…<//>`);
   return html`<header class="chat-header">
     <button class="ib phone-only" aria-label="Open menu" onClick=${() => store.set({ drawer: true })}><${Icon} name="menu" /></button>
     <div class="crumbs">
@@ -175,13 +177,14 @@ function ChatHeader({ chat, live }) {
       </button>
       ${chat.pinned && html`<${Icon} name="pin" size=${13} style="color: var(--tx-3)" />`}
       ${chat.temporary && html`<span class="pill"><${Icon} name="temporary" />Temporary</span>`}
+      <${TagPills} ids=${chat.tags} />
       ${live?.waiting
         ? html`<span class="pill warn"><${Icon} name="waiting" />Waiting for you</span>`
         : live?.running && isAgent && html`<span class="pill ac"><span class="st run" style="width: 12px; height: 12px; border-width: 1.5px"></span>Working</span>`}
     </div>
     <div class="phone-title phone-only" onClick=${() => !isAgent && openPicker({ value: chatTarget(chat), chat, onPick: (t) => switchModel(chat.id, t) })}>
       <span class="pt">${chat.title || 'New chat'}</span>
-      <span class="ps">${info?.name || ''}${!isAgent && html`<${Icon} name="chevron-down" size=${12} />`}</span>
+      <span class="ps">${info?.name || ''}${!isAgent && html`<${Icon} name="chevron-down" size=${12} />`}<${TagMarks} ids=${chat.tags} /></span>
     </div>
     <div class="header-actions">
       ${!isAgent && html`<button class=${cx('ib hide-sm', inspector === 'controls' && 'on')} aria-label="Chat controls" title="Chat controls" onClick=${() => toggleInspector('controls')}><${Icon} name="settings" /></button>`}
@@ -193,19 +196,18 @@ function ChatHeader({ chat, live }) {
       <button class="ib" aria-label="More actions" ref=${more.ref} aria-haspopup="menu" onClick=${more.toggle}><${Icon} name="more" /></button>
       <button class="ib phone-only" aria-label="New chat" onClick=${() => newChat()}><${Icon} name="new-chat" /></button>
     </div>
-    ${titleMenu.open && html`<${Menu} anchor=${titleMenu.ref} onClose=${titleMenu.close} label="Chat" width=${250}>${titleItems}<//>`}
+    ${titleMenu.open && html`<${ChatMenu} chat=${chat} anchor=${titleMenu.ref} onClose=${titleMenu.close} label="Chat" width=${250} items=${titleItems} />`}
     ${exportMenu.open && html`<${Menu} anchor=${exportMenu.ref} onClose=${exportMenu.close} label="Export" width=${220} align="end">
       <${MenuItem} icon="file-text" onClick=${() => exportChat(chat.id, 'md')}>Markdown (.md)<//>
       <${MenuItem} icon="workspace" onClick=${() => exportChat(chat.id, 'json')}>JSON (.json)<//>
     <//>`}
-    ${more.open && html`<${Menu} anchor=${more.ref} onClose=${more.close} label="More actions" width=${250} align="end">
+    ${more.open && html`<${ChatMenu} chat=${chat} anchor=${more.ref} onClose=${more.close} label="More actions" width=${250} align="end" items=${(tags) => html`
       <${MenuItem} icon="gauge" onClick=${() => toggleInspector('context')}>Context panel<//>
       <${MenuItem} icon="attach" onClick=${() => toggleInspector('files')}>Files in this chat<//>
       ${!isAgent && html`<${MenuItem} icon="settings" onClick=${() => toggleInspector('controls')}>Chat controls<//>`}
       <${MenuItem} icon="export" onClick=${() => exportChat(chat.id, 'md')}>Export as Markdown<//>
       <${MenuSep} />
-      ${titleItems}
-    <//>`}
+      ${titleItems(tags)}`} />`}
     ${bell.open && html`<${NotifyMenu} anchor=${bell.ref} onClose=${bell.close} />`}
   </header>`;
 }

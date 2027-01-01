@@ -33,6 +33,7 @@ export function Palette({ onClose }) {
   const settings = [
     { label: 'Chat settings and defaults', icon: 'chat', run: () => navigate('#/settings/chat') },
     { label: 'Providers and agents', icon: 'plug', run: () => navigate('#/settings/providers') },
+    { label: 'Tags', icon: 'tag', run: () => navigate('#/settings/tags') },
     { label: 'Voice', icon: 'mic', run: () => navigate('#/settings/voice') },
     { label: 'Notifications', icon: 'notification', run: () => navigate('#/settings/notifications') },
     { label: 'Workspaces & Git', icon: 'workspace', run: () => navigate('#/settings/workspaces') },

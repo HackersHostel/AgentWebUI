@@ -46,6 +46,32 @@
 .account .r { font-size: 12px; color: var(--tx-3); }
 .rail { width: 56px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; background: var(--bg-side); border-right: 1px solid var(--line); height: 100%; }
 
+/* tags: `--c` is the color, one of --tag-* */
+.tag-mark { display: inline-block; width: 4px; height: 12px; border-radius: 2px; background: var(--c); flex: none; }
+.tag-marks { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; color: var(--tx-3); }
+.tag { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 180px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--tx-2); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.tag .t, .tag-list .t, .mi > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi > .t { flex: 1; }
+/* A narrow header has room for the marks only. */
+.crumbs { container-type: inline-size; }
+@container (max-width: 480px) { .tag-pills .tag { padding: 0 6px; flex: none; } .tag-pills .tag .t { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); } }
+.tag-pills { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.tag-list { max-height: 264px; overflow-y: auto; }
+.tag-list .cb { width: 16px; height: 16px; border-radius: 4px; }
+.tag-list .cb .i { color: var(--on-ac); }
+.mi.tag-back { font-weight: 600; }
+.tag-choice { display: inline-flex; align-items: center; gap: 10px; }
+.tag-add { display: flex; gap: 8px; }
+.tag-add .inp { flex: 1; min-width: 0; }
+.tag-add .btn { height: 36px; }
+.tag-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px 8px 16px; }
+.tag-row + .tag-row { border-top: 1px solid var(--line); }
+.tag-row.edit { flex-wrap: wrap; background: var(--bg-hover); }
+.tag-row.edit .inp { width: 200px; height: 32px; }
+.tag-colors { display: flex; flex-wrap: wrap; gap: 9px; flex: 1 1 270px; }
+.tag-colors .swatch { width: 22px; height: 22px; background: var(--c); }
+.tag-colors .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--c); }
+
 /* home */
 .home { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .home-header { height: 52px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px; }

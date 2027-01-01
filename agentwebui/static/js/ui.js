@@ -17,18 +17,31 @@ export function closeTopLayer() {
   return false;
 }
 
-// A menu attached to the element in `anchor` (a ref). Opens below, or above when there is no room.
-export function Menu({ anchor, onClose, children, width, align = 'start', label, up: forceUp, class: klass, style }) {
+// A menu attached to the element in `anchor` (a ref). Opens below, or above when there is no room. With `side`, it is
+// the submenu of that menu item and opens beside its menu.
+export function Menu({ anchor, onClose, children, width, align = 'start', label, up: forceUp, side, class: klass, style }) {
   const ref = useRef(null);
   const [pos, setPos] = useState(null);
   useLayer(onClose);
   // Placed after every render, since the content can grow (a model list arriving after "Starting…"). It opens on its
   // side unless it only fits on the other, and never runs off the screen: it gets the room there and scrolls.
   const place = () => {
-    const a = anchor.current?.getBoundingClientRect();
     const m = ref.current;
-    if (!a || !m) return;
+    if (!anchor.current || !m) return;
+    // The text size zooms the page: boxes are measured with the zoom, and a menu is placed without it.
+    const root = document.getElementById('root'), zoom = root.getBoundingClientRect().width / root.offsetWidth || 1;
+    const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left / zoom, right: r.right / zoom, top: r.top / zoom, bottom: r.bottom / zoom }; };
+    const innerWidth = window.innerWidth / zoom, innerHeight = window.innerHeight / zoom;
+    const a = box(anchor.current);
     const want = m.scrollHeight, mw = m.offsetWidth;
+    const show = (next) => setPos((p) => (p && p.left === next.left && p.top === next.top && p.height === next.height ? p : next));
+    if (side) {
+      const menu = box(anchor.current.closest('.menu'));
+      const height = Math.min(want, innerHeight - 16, 520);
+      const left = menu.right + 2 + mw <= innerWidth - 8 ? menu.right + 2 : Math.max(8, menu.left - mw - 2);
+      show({ left, top: Math.max(8, Math.min(a.top - 4, innerHeight - height - 8)), height });
+      return;
+    }
     const above = a.top - 14, below = innerHeight - a.bottom - 14;
     let up = forceUp ?? (want > below && above > below);
     if (up && want > above && below > above) up = false;
@@ -36,13 +49,14 @@ export function Menu({ anchor, onClose, children, width, align = 'start', label,
     const height = Math.min(want, up ? above : below, 520);
     let left = align === 'end' ? a.right - mw : a.left;
     left = Math.max(8, Math.min(left, innerWidth - mw - 8));
-    const next = { left, top: up ? a.top - height - 6 : a.bottom + 6, up, height };
-    setPos((p) => (p && p.left === next.left && p.top === next.top && p.height === next.height ? p : next));
+    show({ left, top: up ? a.top - height - 6 : a.bottom + 6, up, height });
   };
   useLayoutEffect(place);
   useEffect(() => {
+    const grows = new MutationObserver(place); // an item can change what it shows without the menu drawing again
+    grows.observe(ref.current, { childList: true, subtree: true });
     addEventListener('resize', place);
-    return () => removeEventListener('resize', place);
+    return () => { grows.disconnect(); removeEventListener('resize', place); };
   }, []);
   useEffect(() => {
     const away = (e) => {
@@ -52,14 +66,17 @@ export function Menu({ anchor, onClose, children, width, align = 'start', label,
     return () => document.removeEventListener('pointerdown', away, true);
   }, []);
   useEffect(() => {
+    if (side) return; // it opens when the pointer rests on its item; what is in it takes the focus when it should
     const first = ref.current?.querySelector('[role^="menuitem"], [role="option"], button');
     first?.focus({ preventScroll: true });
   }, [pos !== null]);
   const onKey = (e) => {
-    const items = [...ref.current.querySelectorAll('[role^="menuitem"]:not([disabled]), [role="option"]')];
+    const items = [...ref.current.querySelectorAll('[role^="menuitem"]:not([disabled]), [role="option"]')].filter((el) => el.closest('.menu') === ref.current);
     const i = items.indexOf(document.activeElement);
+    if (side && e.key !== 'Escape') e.stopPropagation(); // the menu beside it has its own keys
+    if (side && e.key === 'ArrowLeft' && !e.target.value) { e.preventDefault(); onClose(); }
     if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); items[(i < 1 ? items.length : i) - 1]?.focus(); }
     if (e.key === 'Tab') onClose();
   };
   const at = pos ? `left: ${pos.left}px; top: ${pos.top}px; max-height: ${pos.height}px; overflow-y: auto;` : 'left: -9999px; top: 0;';

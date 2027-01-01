@@ -28,6 +28,8 @@
   --info: #8cc8ff; --info-soft: rgba(140,200,255,.1);
   --agent-own: #6e56cf; --agent-self: #0e8f7e; --agent-unknown: #b4541a;
   --mark: rgba(245,185,74,.28);
+  --tag-blue: #6ea8ff; --tag-green: #3dd68c; --tag-orange: #ff9d5c; --tag-purple: #b3a4ff; --tag-red: #ff7a7f;
+  --tag-teal: #3fd0d4; --tag-yellow: #f5cf4a; --tag-pink: #f58ad0; --tag-gray: #9a9aa5;
   --code: #0b0b0d; --syn-k: #c8b6ff; --syn-s: #9ee6b8; --syn-f: #8cc8ff; --syn-t: #ffb38a;
   --scrim: rgba(0,0,0,.55);
   --lift: 0 12px 32px -16px rgba(0,0,0,.7);
@@ -94,6 +96,11 @@
   --line: #5c5c5c; --line-2: #9a9a9a; --tx: #fff; --tx-2: #f0f0f0; --tx-3: #d4d4d4;
   --ac: #ffd60a; --ac-hover: #ffe14d; --ac-press: #e6c000; --ac-tx: #ffd60a; --ac-soft: rgba(255,214,10,.2); --on-ac: #000;
   --ac-line: rgba(255,214,10,.6);
+}
+/* Tags on a light page: darker, at least 3:1 against it. */
+.app.light, .app.paper {
+  --tag-blue: #1f62d0; --tag-green: #18794e; --tag-orange: #c2500c; --tag-purple: #6b4fd6; --tag-red: #ce2c31;
+  --tag-teal: #0b7f86; --tag-yellow: #9a7400; --tag-pink: #c02d8a; --tag-gray: #6b6b74;
 }
 /* Accent choices on the default themes (Main board's accent lever). */
 .app.ac-blue { --ac: #2b62d9; --ac-hover: #3a70e3; --ac-press: #1f4fb8; --ac-tx: #8db4ff; --ac-soft: rgba(43,98,217,.16); --ac-line: rgba(43,98,217,.45); }

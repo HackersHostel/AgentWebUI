@@ -1,0 +1,148 @@
+"""Tags in the page: the list in a chat's menu, the marks in the sidebar and the page that changes the tags."""
+from __future__ import annotations
+
+from .test_browser import new_chat, page, playwright, show  # noqa: F401 (page is a fixture)
+
+ITEM = "[role=menuitemcheckbox]"
+
+
+async def _api(page, path: str, **body) -> dict:
+    return await (await page.request.post(f"{page.url.split('#')[0]}api/{path}", data=body)).json()
+
+
+async def _chats(page) -> dict[str, list[str]]:
+    base = f"{page.url.split('#')[0]}api/"
+    names = {t["id"]: t["name"] for t in await (await page.request.get(base + "tags")).json()}
+    return {c["id"]: sorted(names[t] for t in c["tags"]) for c in await (await page.request.get(base + "chats")).json()}
+
+
+async def _saved(page, chat: str, tags: list[str]) -> None:
+    for _ in range(100):
+        if (await _chats(page))[chat] == tags:
+            return
+        await page.wait_for_timeout(50)
+    raise AssertionError((await _chats(page))[chat])
+
+
+async def test_right_click_a_chat_to_create_pick_and_remove_tags(page):
+    chat = await new_chat(page, "echo")
+    await _api(page, "tags", name="Work")
+    await page.reload()
+    await page.click(".side .row-wrap a", button="right", position={"x": 60, "y": 10})
+    box = await page.locator(".menu").bounding_box()
+    row = await page.locator(".side .row-wrap a").bounding_box()
+    assert abs(box["x"] - row["x"] - 60) < 3 and box["y"] > row["y"]  # where you clicked
+    await page.click(".menu >> text=Tags")
+    await page.wait_for_function("document.activeElement.id === 'tag-find'")
+    await page.click(f"{ITEM} >> text=Work")
+    await page.fill("#tag-find", "Urgent")
+    await page.click("text=Create “Urgent”")
+    await page.wait_for_selector(f"{ITEM}[aria-checked=true] >> text=Urgent")  # it stays open
+    await _saved(page, chat, ["Urgent", "Work"])
+    assert await page.locator(".side .row-wrap .tag-mark").count() >= 2
+    await page.click("text=Remove all tags")
+    await page.wait_for_selector(".menu", state="detached")
+    await _saved(page, chat, [])
+    await page.click(".toast >> text=Undo")
+    await _saved(page, chat, ["Urgent", "Work"])
+    await show(page, chat)
+    await page.wait_for_selector(".chat-header .tag >> text=Urgent")
+
+
+async def test_the_tag_list_works_with_the_keyboard(page):
+    chat = await new_chat(page, "echo")
+    for name in ("Home", "Work"):
+        await _api(page, "tags", name=name)
+    await page.reload()
+    await page.focus(".side .row-more")
+    await page.keyboard.press("Enter")
+    await page.wait_for_function("document.activeElement.textContent === 'Rename'")
+    for _ in range(3):
+        await page.keyboard.press("ArrowDown")
+    await page.keyboard.press("ArrowRight")
+    await page.wait_for_function("document.activeElement.id === 'tag-find'")
+    await page.keyboard.type("wo")
+    await page.keyboard.press("Enter")  # the first match
+    await _saved(page, chat, ["Work"])
+    await page.keyboard.press("ArrowDown")
+    await page.wait_for_function("document.activeElement.textContent === 'Home'")
+    await page.keyboard.press("Space")
+    await _saved(page, chat, ["Home", "Work"])
+    await page.keyboard.press("Escape")  # closes the list, then the menu
+    await page.wait_for_function("document.querySelectorAll('.menu').length === 1 && document.activeElement.textContent.startsWith('Tags')")
+    await page.keyboard.press("Escape")
+    await page.wait_for_selector(".menu", state="detached")
+
+
+async def test_the_tag_list_opens_and_closes_as_the_pointer_rests(page):
+    await new_chat(page, "echo")
+    await page.reload()
+    await page.hover(".side .row-wrap")
+    await page.click(".side .row-more")
+    await page.hover(".menu >> text=Tags")
+    await page.wait_for_selector(".menu .menu")
+    await page.hover("#tag-find")
+    await page.wait_for_timeout(400)
+    assert await page.locator(".menu .menu").count() == 1
+    await page.hover(".menu >> text=Rename")
+    await page.wait_for_selector(".menu .menu", state="detached")
+
+
+async def test_on_a_phone_the_tag_list_takes_the_place_of_the_menu(page):
+    chat = await new_chat(page, "echo")
+    await _api(page, "tags", name="Work")
+    await page.set_viewport_size({"width": 390, "height": 700})
+    await page.reload()
+    await page.click("[aria-label='Open menu']")
+    await page.click(".side.drawer .row-more", force=True)
+    await page.click(".menu >> text=Tags")
+    await page.wait_for_selector(".menu >> text=Rename", state="detached")
+    await page.click(f"{ITEM} >> text=Work")
+    await _saved(page, chat, ["Work"])
+    await page.click(".tag-back")
+    await page.wait_for_selector(".menu >> text=Rename")
+
+
+async def test_tags_are_changed_in_settings(page):
+    chat = await new_chat(page, "echo")
+    await page.click(".account")
+    await page.click(".menu >> text=Tags")
+    await page.fill("#tag-new", "Work")
+    await page.click("[aria-label^='Color: ']")
+    await page.click("[role=menuitemradio] >> text=Pink")
+    await page.click("text=Add tag")
+    await page.wait_for_selector(".tag-row >> text=Work")
+    tag, = await (await page.request.get(f"{page.url.split('#')[0]}api/tags")).json()
+    assert tag["color"] == "pink"
+    await page.request.patch(f"{page.url.split('#')[0]}api/chats/{chat}", data={"tags": [tag["id"]]})
+    await page.click("[aria-label='Edit Work']")
+    await page.fill("#tag-name", "Job")
+    await page.click(".tag-colors [aria-label=Teal]")
+    await page.keyboard.press("Tab")
+    await page.click("text=Save")
+    await page.wait_for_selector(".tag-row .tag >> text=Job")
+    await _saved(page, chat, ["Job"])
+    await page.reload()
+    await page.wait_for_selector(".tag-row >> text=1 chat")
+    await page.click("[aria-label='Delete Job']")
+    await page.wait_for_selector("text=1 chat will lose it")
+    await page.click(".dlg >> text=Delete tag >> nth=-1")
+    await page.wait_for_selector("text=No tags yet")
+    await _saved(page, chat, [])
+
+
+async def test_menus_open_at_their_button_at_every_text_size(page):
+    await new_chat(page, "echo")
+    await page.set_viewport_size({"width": 1100, "height": 900})
+    for size in ("s", "xl"):
+        await page.evaluate("size => localStorage.setItem('awl.appearance', JSON.stringify({ size }))", size)
+        await page.reload()
+        await page.hover(".side .row-wrap")
+        await page.click(".side .row-more")
+        await page.wait_for_timeout(200)  # it grows into place
+        menu, button = await page.locator(".menu").bounding_box(), await page.locator(".side .row-more").bounding_box()
+        assert abs(menu["x"] - button["x"]) < 2 and 0 < menu["y"] - button["y"] - button["height"] < 10
+        await page.click(".menu >> text=Tags")
+        await page.wait_for_timeout(200)
+        tags = await page.locator(".menu .menu").bounding_box()
+        assert 0 <= tags["x"] - menu["x"] - menu["width"] < 5 and tags["y"] + tags["height"] <= 900

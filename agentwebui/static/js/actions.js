@@ -42,8 +42,10 @@ export async function loadChats() {
     const patch = fresh && (fresh.title !== chat.title || fresh.pinned !== chat.pinned || fresh.archived !== chat.archived || fresh.project_id !== chat.project_id)
       ? { chats, chat: { ...chat, title: fresh.title, pinned: fresh.pinned, archived: fresh.archived, project_id: fresh.project_id } } : { chats };
     const before = store.get().chats;
-    if (patch.chat || fresh) patch.chat = { ...(patch.chat || chat), tasks: fresh.tasks };
+    if (patch.chat || fresh) patch.chat = { ...(patch.chat || chat), tasks: fresh.tasks, tags: fresh.tags };
     store.set(patch);
+    const known = new Set(store.get().tags.map((t) => t.id));
+    if (chats.some((c) => c.tags.some((t) => !known.has(t)))) loadTags(); // made in another browser
     watchTasks(before, chats, chat);
   }
   catch (e) { if (e.status !== 401) store.set({ offline: e.status === 0 }); }
@@ -52,6 +54,42 @@ export async function loadChats() {
 export async function loadProjects() {
   try { store.set({ projects: await api('/api/projects') }); }
   catch { /* the sidebar shows none */ }
+}
+
+// --- tags ---
+export async function loadTags() {
+  try { store.set({ tags: await api('/api/tags') }); }
+  catch { /* the chats show none */ }
+}
+
+export async function saveTag(id, fields) {
+  try {
+    const tag = await api(`/api/tags${id ? `/${id}` : ''}`, { method: id ? 'PATCH' : 'POST', body: fields });
+    await loadTags();
+    return tag;
+  } catch (e) { toast(e.message); return null; }
+}
+
+export async function deleteTag(id) {
+  try { await api(`/api/tags/${id}`, { method: 'DELETE' }); }
+  catch (e) { toast(e.message); }
+  await Promise.all([loadTags(), loadChats()]);
+}
+
+// Shown at once and saved in the order you click, one after the other.
+let tagging = Promise.resolve(), toSave = 0;
+export function setTags(id, tags, { undo = false } = {}) {
+  const before = store.get().chats.find((c) => c.id === id)?.tags || [];
+  store.set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, tags } : c)), chat: s.chat?.id === id ? { ...s.chat, tags } : s.chat }));
+  toSave += 1;
+  tagging = tagging.then(async () => {
+    try { await api(`/api/chats/${id}`, { method: 'PATCH', body: { tags } }); }
+    catch (e) { toast(e.message); }
+    toSave -= 1;
+    if (!toSave) await loadChats();
+  });
+  if (undo) toast(`Removed ${before.length === 1 ? 'the tag' : `${before.length} tags`}.`, { action: 'Undo', onAction: () => setTags(id, before) });
+  return tagging;
 }
 
 export function targets(config = store.get().config) {

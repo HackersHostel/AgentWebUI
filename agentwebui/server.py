@@ -26,7 +26,7 @@ from .acp import AgentError, AgentProcess, Agents, Session, choices_of, restrict
 from .config import Agent, Settings, is_loopback
 from .provider_switch import ProviderSwitchError, read_provider_state, switch_provider
 from .providers import ProviderError, Providers
-from .store import Store
+from .store import TAG_COLORS, Store
 from .tasks import read_output
 from .turns import Turn
 
@@ -155,6 +155,10 @@ def create_app(settings: Settings) -> web.Application:
         web.post("/api/projects", save_project),
         web.patch("/api/projects/{id}", save_project),
         web.delete("/api/projects/{id}", delete_project),
+        web.get("/api/tags", list_tags),
+        web.post("/api/tags", save_tag),
+        web.patch("/api/tags/{id}", save_tag),
+        web.delete("/api/tags/{id}", delete_tag),
         web.get("/api/fs/roots", fs_roots),
         web.get("/api/fs/list", fs_list),
         web.get("/api/fs/read", fs_read),
@@ -600,7 +604,8 @@ async def agent_quota(request: web.Request) -> web.Response:
 
 
 def _live(app: web.Application, chat: dict[str, Any]) -> dict[str, Any]:
-    chat = {**chat, "tasks": _tasks(_store(app, chat["id"]), chat["id"])}
+    store = _store(app, chat["id"])
+    chat = {**chat, "tasks": _tasks(store, chat["id"]), "tags": store.chat_tags(chat["id"])}
     turn = app[TURNS].get(chat["id"])
     return {**chat, "running": turn is not None, "waiting": bool(turn and turn.waiting),
             "temporary": chat["id"].startswith("t"), "queued": list(app[QUEUES].get(chat["id"], []))}
@@ -726,7 +731,7 @@ async def chat_suggestion(request: web.Request) -> web.Response:
 
 
 async def update_chat(request: web.Request) -> web.Response:
-    """Rename, pin, archive or move a chat to a project; move a model chat to another model or change its
+    """Rename, pin, archive or tag a chat, or move it to a project; move a model chat to another model or change its
     settings (its history is plain messages, so any model reads it)."""
     chat = _chat_or_404(request)
     store = _store(request.app, chat["id"])
@@ -761,6 +766,13 @@ async def update_chat(request: web.Request) -> web.Response:
         if chat["id"] in request.app[TURNS]:
             return _error(409, "a reply is still running in this chat")
         fields["target"] = target
+    if "tags" in body:
+        if chat["id"].startswith("t"):
+            return _error(422, "a temporary chat can't have tags")
+        tags = _tags(store, body["tags"])
+        if tags is None:
+            return _error(422, "tags must be a list of tag ids")
+        store.set_chat_tags(chat["id"], tags)
     store.update_chat(chat["id"], touch="title" in fields or "target" in fields, **fields)
     return web.json_response(_live(request.app, store.get_chat(chat["id"])))  # type: ignore[arg-type]
 
@@ -1317,6 +1329,47 @@ async def save_project(request: web.Request) -> web.Response:
 async def delete_project(request: web.Request) -> web.Response:
     if not request.app[STORE].delete_project(request.match_info["id"]):
         return _error(404, "no such project")
+    return web.Response(status=204)
+
+
+# --- tags: a name and a color, to sort chats by ---
+def _tags(store: Store, raw: Any) -> list[str] | None:
+    """The tag ids in a request, each once; None when one doesn't exist."""
+    known = {tag["id"] for tag in store.list_tags()}
+    if not isinstance(raw, list) or not all(isinstance(tag, str) and tag in known for tag in raw):
+        return None
+    return list(dict.fromkeys(raw))
+
+
+async def list_tags(request: web.Request) -> web.Response:
+    return web.json_response(request.app[STORE].list_tags())
+
+
+async def save_tag(request: web.Request) -> web.Response:
+    store = request.app[STORE]
+    tag_id = request.match_info.get("id")
+    tags = store.list_tags()
+    if tag_id and not any(tag["id"] == tag_id for tag in tags):
+        return _error(404, "no such tag")
+    body = await _body(request)
+    fields: dict[str, str] = {}
+    if "name" in body or not tag_id:
+        name = " ".join(str(body.get("name") or "").split())[:40].strip()
+        if not name:
+            return _error(422, "give the tag a name")
+        if any(tag["id"] != tag_id and tag["name"].casefold() == name.casefold() for tag in tags):
+            return _error(409, f"there is already a tag named {name}")
+        fields["name"] = name
+    if body.get("color"):
+        if body["color"] not in TAG_COLORS:
+            return _error(422, f"color must be one of {', '.join(TAG_COLORS)}")
+        fields["color"] = body["color"]
+    return web.json_response(store.save_tag(tag_id, **fields), status=200 if tag_id else 201)
+
+
+async def delete_tag(request: web.Request) -> web.Response:
+    if not request.app[STORE].delete_tag(request.match_info["id"]):
+        return _error(404, "no such tag")
     return web.Response(status=204)
 
 
