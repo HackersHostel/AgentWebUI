@@ -33,6 +33,13 @@ function read(chat) {
   api(`/api/chats/${chat.id}`, { method: 'PATCH', body: { unread: false } }).catch(() => { /* the next look tries again */ });
 }
 
+// While another server answers in the chat on screen you can't send there: look more often than the 15 seconds for its end.
+let looking = 0;
+function lookAgain() {
+  clearTimeout(looking);
+  looking = setTimeout(() => { if (store.get().chat?.elsewhere) loadChats(); }, 2000);
+}
+
 export async function loadChats() {
   try {
     const chats = await api('/api/chats');
@@ -45,6 +52,10 @@ export async function loadChats() {
     if (patch.chat || fresh) patch.chat = { ...(patch.chat || chat), tasks: fresh.tasks };
     store.set(patch);
     watchTasks(before, chats, chat);
+    // Another server on the same DATA_DIR started, finished or added a reply in the chat on screen: show it.
+    if (fresh && !chat.loading && !store.get().live[chat.id]?.running
+      && (fresh.elsewhere !== !!chat.elsewhere || (fresh.moved && fresh.updated_at !== chat.updated_at))) openChat(chat.id);
+    else if (fresh?.elsewhere) lookAgain();
   }
   catch (e) { if (e.status !== 401) store.set({ offline: e.status === 0 }); }
 }
@@ -151,6 +162,7 @@ export async function openChat(id) {
       store.set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, unread: false } : c)) }));
     }
     store.set({ chat });
+    if (chat.elsewhere) lookAgain();
     if (chat.running && !store.get().live[id]?.following) {
       setLive(id, { running: true, parts: [], following: true });
       const response = await api(`/api/chats/${id}/events`, { raw: true });

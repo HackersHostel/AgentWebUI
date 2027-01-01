@@ -178,6 +178,7 @@ function ChatHeader({ chat, live }) {
       ${live?.waiting
         ? html`<span class="pill warn"><${Icon} name="waiting" />Waiting for you</span>`
         : live?.running && isAgent && html`<span class="pill ac"><span class="st run" style="width: 12px; height: 12px; border-width: 1.5px"></span>Working</span>`}
+      ${chat.elsewhere && !live?.running && html`<span class="pill ac">In another session</span>`}
     </div>
     <div class="phone-title phone-only" onClick=${() => !isAgent && openPicker({ value: chatTarget(chat), chat, onPick: (t) => switchModel(chat.id, t) })}>
       <span class="pt">${chat.title || 'New chat'}</span>
