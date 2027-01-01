@@ -4,7 +4,7 @@ import { Icon } from './icons.js';
 import { Logo, targetLogo } from './logos.js';
 import { BrandLogo } from './brand.js';
 import { Composer, startingConfig } from './composer.js';
-import { defaultTarget, describeTarget, openPalette } from './actions.js';
+import { defaultTarget, describeTarget, openPalette, draftInProject } from './actions.js';
 
 const STARTERS = [
   ['pencil', 'Write', 'Help me write '],
@@ -55,7 +55,7 @@ export function Home() {
   // A project brings its folder and its default agent or model.
   const pickProject = (id) => {
     setProject(id);
-    store.set({ draftProject: id });
+    draftInProject(id);
     const p = projects.find((x) => x.id === id);
     if (p?.target && describeTarget(p.target, config) && !describeTarget(p.target, config).missing) setTarget(p.target);
     picked.current = !!p?.folder;

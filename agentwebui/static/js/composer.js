@@ -10,6 +10,7 @@ import {
 import { askAside, closeAside } from './actions.js';
 import { Attachments, Markdown } from './messages.js';
 import { QuotaSummary } from './quota.js';
+import { NewChatTags } from './tags.js';
 import { useDictation, canDictate } from './voice.js';
 
 export function TargetButton({ value, onClick, big }) {
@@ -177,9 +178,10 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
       <input type="file" multiple hidden ref=${picker} onChange=${(e) => { attachFiles([...e.target.files]); e.target.value = ''; }} />
       <input type="file" accept="image/*" capture="environment" multiple hidden ref=${photos} onChange=${(e) => { attachFiles([...e.target.files]); e.target.value = ''; }} />
       ${big && !temporary && html`<button class=${cx('chip', currentProject && 'on')} ref=${projectMenu.ref} aria-haspopup="menu" onClick=${projectMenu.toggle}>
-        <${Icon} name="layers" size=${14} />${currentProject ? currentProject.name : 'No project'}</button>`}
+        <${Icon} name="layers" size=${14} /><span class="t">${currentProject ? currentProject.name : 'No project'}</span></button>
+        <${NewChatTags} />`}
       ${temporary && html`<span class="chip on" title="Not saved; gone when you leave"><${Icon} name="temporary" size=${14} />Temporary</span>`}
-      <span style="flex: 1"></span>
+      <span class=${cx('gap', big && !isAgent && !temporary && 'breaks')}></span>
       ${suggestion && html`<button class="chip" aria-label=${`Use the suggested reply: ${suggestion}`} title="Put the suggested reply in the box  Tab" onClick=${takeSuggestion}>Use suggestion<span class="kbd">Tab</span></button>`}
       ${!isAgent && html`<${TargetButton} value=${target} big=${big} onClick=${pickTarget} />`}
       ${canDictate && html`<button class=${cx('ib', dictation.listening && 'rec')} aria-label=${dictation.listening ? 'Stop dictating' : 'Dictate'} aria-pressed=${dictation.listening}

@@ -117,3 +117,53 @@ def test_an_older_database_gains_tags(tmp_path):
     tag = store.save_tag(None, name="A")
     store.set_chat_tags(chat["id"], [tag["id"]])
     assert store.chat_tags(chat["id"]) == [tag["id"]]
+
+
+async def _project(client, **fields) -> dict:
+    return await (await client.post("/api/projects", json={"name": "Site", **fields})).json()
+
+
+async def test_a_new_chat_gets_the_tags_you_pick_or_those_of_its_project(settings_for, client_for):
+    client = await client_for(settings_for())
+    a, b = (await _tag(client, "A"))["id"], (await _tag(client, "B"))["id"]
+    project = await _project(client, tags=[a])
+    assert project["tags"] == [a]
+    assert (await _chat(client, tags=[b, a, b]))["tags"] == [b, a]
+    inside = await _chat(client, project_id=project["id"])
+    assert inside["tags"] == [a] and await _tags_of(client, inside) == [a]
+    assert (await _chat(client, project_id=project["id"], tags=[b]))["tags"] == [b]
+    assert (await _chat(client, project_id=project["id"], tags=[]))["tags"] == []
+    assert (await _chat(client, project_id=project["id"], temporary=True))["tags"] == []
+    before = len(await (await client.get("/api/chats")).json())
+    for wrong in ({"tags": ["none"]}, {"tags": None}, {"tags": [a], "temporary": True}):
+        assert (await client.post("/api/chats", json={"target": "agent:fake", **wrong})).status == 422
+    assert len(await (await client.get("/api/chats")).json()) == before
+
+
+async def test_a_project_s_tags_only_go_to_its_new_chats(settings_for, client_for):
+    client = await client_for(settings_for())
+    a, b = (await _tag(client, "A"))["id"], (await _tag(client, "B"))["id"]
+    project, outside = await _project(client), await _chat(client)
+    assert project["tags"] == []
+    url, inside = f"/api/projects/{project['id']}", await _chat(client, project_id=project["id"])
+    changed = await client.patch(url, json={"tags": [b, a]})
+    assert changed.status == 200 and (await changed.json())["tags"] == [b, a]
+    await client.patch(f"/api/chats/{outside['id']}", json={"project_id": project["id"]})
+    assert await _tags_of(client, inside) == await _tags_of(client, outside) == []
+    assert (await client.patch(url, json={"name": "After", "tags": ["none"]})).status == 422
+    assert (await client.post("/api/projects", json={"name": "New", "tags": "A"})).status == 422
+    await client.patch(url, json={"instructions": "Be brief."})  # other changes leave them alone
+    after, = await (await client.get("/api/projects")).json()
+    assert after["name"] == "Site" and after["tags"] == [b, a]
+
+
+async def test_deleting_a_tag_or_a_project_cleans_up_after_it(settings_for, client_for, tmp_path):
+    client = await client_for(settings_for())
+    a, b = (await _tag(client, "A"))["id"], (await _tag(client, "B"))["id"]
+    project, other = await _project(client, tags=[a, b]), await _project(client, tags=[a, b])
+    chat = await _chat(client, project_id=project["id"])
+    await client.delete(f"/api/tags/{a}")
+    await client.delete(f"/api/projects/{project['id']}")
+    with sqlite3.connect(tmp_path / "data" / "chats.db") as db:
+        assert db.execute("SELECT project_id, tag_id FROM project_tags").fetchall() == [(other["id"], b)]
+    assert await _tags_of(client, chat) == [b]  # its chats keep theirs

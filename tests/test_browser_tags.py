@@ -146,3 +146,80 @@ async def test_menus_open_at_their_button_at_every_text_size(page):
         await page.wait_for_timeout(200)
         tags = await page.locator(".menu .menu").bounding_box()
         assert 0 <= tags["x"] - menu["x"] - menu["width"] < 5 and tags["y"] + tags["height"] <= 900
+
+
+async def _start(page, text: str = "echo") -> str:
+    await page.fill("#composer", text)
+    await page.keyboard.press("Enter")
+    await page.wait_for_function("location.hash.startsWith('#/c/')")
+    return (await page.evaluate("location.hash")).removeprefix("#/c/")
+
+
+async def test_pick_tags_for_a_new_chat(page):
+    await _api(page, "tags", name="Work")
+    await page.reload()
+    await page.click(".composer >> [aria-label=Tags]")
+    await page.wait_for_function("document.activeElement.id === 'tag-find'")
+    await page.click(f"{ITEM} >> text=Work")
+    await page.fill("#tag-find", "Urgent")
+    await page.keyboard.press("Enter")
+    await page.wait_for_selector("[aria-label='Tags: Urgent, Work']")
+    await page.keyboard.press("Escape")
+    await page.click("text=Temporary chat")  # those have no tags
+    await page.wait_for_selector("[aria-label^=Tags]", state="detached")
+    await page.click("text=Temporary chat >> nth=0")
+    await page.wait_for_selector("[aria-label='Tags: Urgent, Work']")
+    await _saved(page, await _start(page), ["Urgent", "Work"])
+    await page.click("text=New chat >> nth=0")
+    await page.wait_for_selector(".composer >> [aria-label=Tags]")  # only for that one
+
+
+async def test_a_new_chat_starts_with_the_tags_of_its_project(page):
+    tags = {name: (await _api(page, "tags", name=name))["id"] for name in ("Mine", "Site", "Garden")}
+    await _api(page, "projects", name="Website", tags=[tags["Site"]])
+    await _api(page, "projects", name="Plants", tags=[tags["Garden"]])
+    await page.reload()
+
+    async def put_in(project: str) -> None:
+        await page.click(".composer .chip >> nth=0")
+        await page.click(f"[role=menuitemradio] >> text={project}")
+
+    await put_in("Website")
+    await page.wait_for_selector("[aria-label='Tags: Site']")
+    await page.click("[aria-label='Tags: Site']")
+    await page.click(f"{ITEM} >> text=Mine")
+    await page.keyboard.press("Escape")
+    await put_in("Plants")  # your own pick stays, the project's tags change along
+    await page.wait_for_selector("[aria-label='Tags: Garden, Mine']")
+    await _saved(page, await _start(page), ["Garden", "Mine"])
+    await page.click("text=New chat >> nth=0")
+    await put_in("Website")
+    await _saved(page, await _start(page), ["Site"])
+
+
+async def test_a_project_s_tags_are_set_in_its_dialog(page):
+    await _api(page, "tags", name="Site")
+    await page.reload()
+    await page.click(".composer .chip >> nth=0")
+    await page.click("text=New project…")
+    await page.fill("#pj-name", "Website")
+    await page.evaluate("document.querySelector('#tag-field').click()")  # at once, while the dialog still moves
+    await page.wait_for_function("""() => { const at = (q) => document.querySelector(q).getBoundingClientRect();
+        return document.querySelector('.menu') && Math.abs(at('.menu').left - at('#tag-field').left) < 2; }""")
+    await page.click(f"{ITEM} >> text=Site")
+    await page.fill("#tag-find", "Later")
+    await page.keyboard.press("Enter")
+    await page.wait_for_selector(".dlg .tag >> text=Later")
+    await page.keyboard.press("Escape")  # closes the list, not the dialog
+    await page.wait_for_function("document.activeElement.id === 'tag-field'")
+    await page.click("text=Create project")
+    await page.wait_for_selector("[aria-label='Tags: Later, Site']")  # the new chat is in it
+    assert await page.locator(".side .row-wrap .tag-mark").count() == 2
+    await page.evaluate("location.hash = '#/settings/tags'")
+    await page.wait_for_selector(".tag-row >> text=1 project >> nth=0")
+    await page.click("[aria-label='Delete Later']")
+    await page.wait_for_selector("text=1 project will lose it")
+    await page.click(".dlg >> text=Delete tag >> nth=-1")
+    await page.click("text=Back to chats")
+    await page.wait_for_selector("[aria-label='Tags: Site']")
+    assert await page.locator(".side .row-wrap .tag-mark").count() == 1

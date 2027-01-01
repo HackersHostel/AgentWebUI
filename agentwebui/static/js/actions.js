@@ -73,7 +73,7 @@ export async function saveTag(id, fields) {
 export async function deleteTag(id) {
   try { await api(`/api/tags/${id}`, { method: 'DELETE' }); }
   catch (e) { toast(e.message); }
-  await Promise.all([loadTags(), loadChats()]);
+  await Promise.all([loadTags(), loadProjects(), loadChats()]);
 }
 
 // Shown at once and saved in the order you click, one after the other.
@@ -90,6 +90,17 @@ export function setTags(id, tags, { undo = false } = {}) {
   });
   if (undo) toast(`Removed ${before.length === 1 ? 'the tag' : `${before.length} tags`}.`, { action: 'Undo', onAction: () => setTags(id, before) });
   return tagging;
+}
+
+// The tags a new chat will get: the ones you picked for it (`draftTags`), or else its project's.
+const projectTags = (id, projects = store.get().projects) => projects.find((p) => p.id === id)?.tags || [];
+export const newChatTags = ({ draftTags, draftProject, projects }) => draftTags || projectTags(draftProject, projects);
+
+// Put the new chat in a project, or in none. Tags you picked yourself stay; those of the project change along.
+export function draftInProject(id) {
+  const { draftTags, draftProject } = store.get();
+  const before = projectTags(draftProject);
+  store.set({ draftProject: id, draftTags: draftTags && [...new Set([...draftTags.filter((t) => !before.includes(t)), ...projectTags(id)])] });
 }
 
 export function targets(config = store.get().config) {
@@ -151,7 +162,7 @@ function forgetTemporary(id) {
 }
 
 export function newChat(target, { temporary = false, project = null } = {}) {
-  const patch = { draftTemporary: temporary };
+  const patch = { draftTemporary: temporary, draftTags: null };
   if (target) patch.draftTarget = target;
   if (project !== undefined) patch.draftProject = project;
   store.set(patch);
@@ -395,7 +406,7 @@ export async function interruptWith(id, itemId) {
 }
 
 // Send a message. A new chat is created first from the home screen's choices (target, folder, the agent's
-// model and options, project, temporary). `edit` sends a new version of an earlier message.
+// model and options, project, temporary) and the tags picked there. `edit` sends a new version of an earlier message.
 export async function send(text, { target, cwd, files = [], config, project, temporary, edit } = {}) {
   const state = store.get();
   let chat = state.chat;
@@ -408,10 +419,11 @@ export async function send(text, { target, cwd, files = [], config, project, tem
         ...(prefs.temperature != null ? { temperature: prefs.temperature } : {}),
         ...(prefs.maxTokens ? { max_tokens: prefs.maxTokens } : {}),
       } : config;
-      chat = await api('/api/chats', { method: 'POST', body: { target, cwd, config: modelConfig, project_id: project || undefined, temporary: !!temporary } });
+      chat = await api('/api/chats', { method: 'POST', body: { target, cwd, config: modelConfig, project_id: project || undefined, temporary: !!temporary,
+        tags: temporary || !state.draftTags ? undefined : state.draftTags.filter((id) => state.tags.some((t) => t.id === id)) } });
       const title = (text || files[0]?.name || '').split('\n')[0].slice(0, 60);
       chat = { ...chat, title };
-      store.set({ chat: { ...chat, messages: [], running: true }, draftTarget: null, draftTemporary: false });
+      store.set({ chat: { ...chat, messages: [], running: true }, draftTarget: null, draftTemporary: false, draftTags: null });
       if (!chat.temporary) store.set((s) => ({ chats: [{ ...chat, running: true }, ...s.chats] }));
       history.pushState(null, '', `#/c/${chat.id}`);
       store.set({ route: { name: 'chat', id: chat.id } });

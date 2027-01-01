@@ -56,7 +56,8 @@ export function Menu({ anchor, onClose, children, width, align = 'start', label,
     const grows = new MutationObserver(place); // an item can change what it shows without the menu drawing again
     grows.observe(ref.current, { childList: true, subtree: true });
     addEventListener('resize', place);
-    return () => { grows.disconnect(); removeEventListener('resize', place); };
+    addEventListener('animationend', place); // its button can still be moving, in a dialog that just opened
+    return () => { grows.disconnect(); removeEventListener('resize', place); removeEventListener('animationend', place); };
   }, []);
   useEffect(() => {
     const away = (e) => {
@@ -66,7 +67,8 @@ export function Menu({ anchor, onClose, children, width, align = 'start', label,
     return () => document.removeEventListener('pointerdown', away, true);
   }, []);
   useEffect(() => {
-    if (side) return; // it opens when the pointer rests on its item; what is in it takes the focus when it should
+    // One at the side opens when the pointer rests on its item; what is in it takes the focus when it should.
+    if (side || ref.current?.contains(document.activeElement)) return;
     const first = ref.current?.querySelector('[role^="menuitem"], [role="option"], button');
     first?.focus({ preventScroll: true });
   }, [pos !== null]);

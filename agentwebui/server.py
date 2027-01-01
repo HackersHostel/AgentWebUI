@@ -643,6 +643,12 @@ async def create_chat(request: web.Request) -> web.Response:
     project = store.get_project(project_id) if project_id else None
     if project_id and project is None:
         return _error(422, "no such project")
+    temporary = bool(body.get("temporary"))
+    tags = _tags(store, body["tags"]) if "tags" in body else project["tags"] if project and not temporary else []
+    if tags is None:
+        return _error(422, NOT_TAGS)
+    if tags and temporary:
+        return _error(422, "a temporary chat can't have tags")
     cwd, chat_config = "", {}
     if kind == "model":
         provider_id, _, model = target.partition("/")
@@ -668,9 +674,10 @@ async def create_chat(request: web.Request) -> web.Response:
             chat_config["model"] = agent.model
     else:
         return _error(422, "target must be model:<provider>/<model> or agent:<id>")
-    temporary = bool(body.get("temporary"))
     chat = (request.app[TEMP] if temporary else store).create_chat(
         kind, target, cwd, str(body.get("title") or "")[:200], chat_config, project_id, "t" if temporary else "")
+    if tags:
+        store.set_chat_tags(chat["id"], tags)
     return web.json_response(_live(request.app, chat), status=201)
 
 
@@ -771,7 +778,7 @@ async def update_chat(request: web.Request) -> web.Response:
             return _error(422, "a temporary chat can't have tags")
         tags = _tags(store, body["tags"])
         if tags is None:
-            return _error(422, "tags must be a list of tag ids")
+            return _error(422, NOT_TAGS)
         store.set_chat_tags(chat["id"], tags)
     store.update_chat(chat["id"], touch="title" in fields or "target" in fields, **fields)
     return web.json_response(_live(request.app, store.get_chat(chat["id"])))  # type: ignore[arg-type]
@@ -1289,7 +1296,7 @@ async def chat_local_file(request: web.Request) -> web.StreamResponse:
                       bool(request.query.get("download")))
 
 
-# --- projects: a folder, a default agent or model with its options, and standing instructions ---
+# --- projects: a folder, a default agent or model with its options, standing instructions, and tags for new chats ---
 async def list_projects(request: web.Request) -> web.Response:
     return web.json_response(request.app[STORE].list_projects())
 
@@ -1322,8 +1329,13 @@ async def save_project(request: web.Request) -> web.Response:
         fields["instructions"] = str(body.get("instructions") or "")[:8000]
     if "config" in body:
         fields["config"] = body["config"] if isinstance(body["config"], dict) else {}
+    tags = _tags(store, body["tags"]) if "tags" in body else []
+    if tags is None:
+        return _error(422, NOT_TAGS)
     project = store.save_project(project_id, **fields)
-    return web.json_response(project, status=200 if project_id else 201)
+    if "tags" in body:
+        store.set_project_tags(project["id"], tags)
+    return web.json_response(store.get_project(project["id"]), status=200 if project_id else 201)
 
 
 async def delete_project(request: web.Request) -> web.Response:
@@ -1333,6 +1345,9 @@ async def delete_project(request: web.Request) -> web.Response:
 
 
 # --- tags: a name and a color, to sort chats by ---
+NOT_TAGS = "tags must be a list of tag ids"
+
+
 def _tags(store: Store, raw: Any) -> list[str] | None:
     """The tag ids in a request, each once; None when one doesn't exist."""
     known = {tag["id"] for tag in store.list_tags()}
