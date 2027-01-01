@@ -53,4 +53,4 @@ jobs:
           python -m pip install -e '.[dev,browser]'
           playwright install --with-deps --only-shell chromium
       - name: Test the page in Chromium
-        run: pytest -q tests/test_browser.py
+        run: pytest -q tests/test_browser*.py
