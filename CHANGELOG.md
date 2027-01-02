@@ -8,6 +8,8 @@ change settings or behavior, and its entry says how.
 
 ### Added
 
+- **Tags** for chats: a name and a color, several per chat. Set them in the chat's menu, which now also opens with a
+  right-click on the chat, and change them under **Settings › Tags**.
 - **Google Antigravity** as an agent (`AGENT_ANTIGRAVITY_COMMAND=agy acp`), with its logo and a setup note.
 - **Continue with another agent** in a chat's menu: a copy of the chat with the agent you pick, which gets the text of
   the conversation with your first message there, as a record that asks for nothing and approves nothing.
@@ -80,6 +82,7 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- Menus open at their button at every text size. Before, they were off to the side unless the size was Default.
 - The model picker's buttons stay in view when an agent lists many models. Before, they were cut off.
 - The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.
 - A chat keeps your unsent message and attachments when you switch to another chat or reload the page, until the

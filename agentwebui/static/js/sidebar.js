@@ -8,6 +8,7 @@ import { Menu, MenuItem, MenuSep, confirm, useToggle } from './ui.js';
 import { renameChat, deleteChat, openPalette, openPicker, toggleSidebar, newChat, pinChat, archiveChat, cloneChat, continueWith, chatTarget, exportChat } from './actions.js';
 import { startInProject } from './projects.js';
 import { updateChat } from './actions.js';
+import { ChatMenu, TagMarks, tagNames } from './tags.js';
 
 export function Sidebar({ drawer = false }) {
   const { chats, route, config, live, projects } = useStore((s) => ({ chats: s.chats, route: s.route, config: s.config, live: s.live, projects: s.projects }));
@@ -94,6 +95,7 @@ function ProjectRow({ project, open, count, onToggle, onNew }) {
 
 function ChatRow({ chat, on, live, go }) {
   const menu = useToggle();
+  const [at, setAt] = useState(null); // where you right-clicked; the menu opens there instead of at its button
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(''); // kept here, so a redraw or a new title doesn't replace what you type
   const input = useRef(null);
@@ -114,25 +116,35 @@ function ChatRow({ chat, on, live, go }) {
         onBlur=${() => finish(true)} />
     </div>`;
   }
+  const rightClick = (e) => {
+    if (e.target.closest('.menu')) return;
+    e.preventDefault();
+    setAt({ x: e.clientX, y: e.clientY });
+    menu.setOpen(true);
+  };
+  const point = at && { current: { contains: () => false, getBoundingClientRect: () => ({ left: at.x, right: at.x, top: at.y - 4, bottom: at.y - 4 }) } };
   const title = chat.title || 'New chat';
+  const names = tagNames(chat.tags);
   const agent = chat.kind === 'agent' && store.get().config?.agents.find((a) => a.id === chat.target);
-  return html`<div class=${cx('row-wrap', menu.open && 'menu-open')}>
+  return html`<div class=${cx('row-wrap', menu.open && 'menu-open')} onContextMenu=${rightClick}>
     <a class=${cx('nav', on && 'on')} href=${`#/c/${chat.id}`} aria-current=${on ? 'page' : undefined}
-      onClick=${(e) => { e.preventDefault(); go(); }} title=${agent ? `${title} · ${agent.name}` : title}>
+      onClick=${(e) => { e.preventDefault(); go(); }} title=${[title, agent?.name, names].filter(Boolean).join(' · ')}>
       <span class="row-mark"><${Logo} name=${targetLogo(`${chat.kind}:${chat.target}`, store.get().config)} size=${14} icon=${chat.kind === 'agent' ? 'agent' : 'chat'} /></span>
       <span class=${cx('t', unread && 'unread')}>${chat.title || 'New chat'}${unread && html`<span class="sr"> (new reply)</span>`}</span>
+      <${TagMarks} ids=${chat.tags} />
       ${waiting
         ? html`<span class="flag wait" role="img" aria-label="Needs your approval" title="Needs your approval">!</span>`
         : running ? html`<span class="dot" title="Replying" style="background: var(--ac-tx)"></span>`
         : chat.asks && html`<span class="flag question" role="img" aria-label="Asked you a question" title="Asked you a question">?</span>`}
     </a>
     <button class="row-more" ref=${menu.ref} aria-label=${`Actions for ${chat.title || 'New chat'}`} aria-haspopup="menu"
-      aria-expanded=${menu.open} onClick=${menu.toggle}><${Icon} name="more" size=${14} /></button>
-    ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Chat actions" width=${250}>
+      aria-expanded=${menu.open} onClick=${() => { setAt(null); menu.toggle(); }}><${Icon} name="more" size=${14} /></button>
+    ${menu.open && html`<${ChatMenu} chat=${chat} anchor=${point || menu.ref} onClose=${menu.close} label="Chat actions" width=${250} items=${(tags) => html`
       <${MenuItem} icon="edit" onClick=${() => { setDraft(chat.title || ''); setRenaming(true); }}>Rename<//>
       ${chat.asks && !running && html`<${MenuItem} icon="check" onClick=${() => updateChat(chat.id, { asks: false })}>Clear question<//>`}
       <${MenuItem} icon="pin" onClick=${() => pinChat(chat.id, !chat.pinned)}>${chat.pinned ? 'Unpin' : 'Pin'}<//>
       <${MenuItem} icon="layers" onClick=${() => store.set({ overlay: { type: 'move', chat } })}>Move to project…<//>
+      ${tags}
       <${MenuItem} icon="clone" onClick=${() => cloneChat(chat.id)}>Clone<//>
       ${store.get().config?.agents.some((a) => `agent:${a.id}` !== chatTarget(chat)) && html`<${MenuItem} icon="agent" onClick=${() => continueWith(chat)}>Continue with another agent…<//>`}
       <${MenuItem} icon="export" onClick=${() => exportChat(chat.id, 'md')}>Export as Markdown<//>
@@ -142,8 +154,7 @@ function ChatRow({ chat, on, live, go }) {
         title: 'Delete this chat?', danger: true, action: 'Delete chat',
         body: `“${chat.title || 'New chat'}” and its messages are removed for good.`,
         onConfirm: () => deleteChat(chat.id),
-      })}>Delete…<//>
-    <//>`}
+      })}>Delete…<//>`} />`}
   </div>`;
 }
 
@@ -166,6 +177,7 @@ function Account() {
     ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Account" width=${240} up=${true}>
       <${MenuItem} icon="settings" onClick=${() => to('#/settings/chat')}>Settings<//>
       <${MenuItem} icon="palette" onClick=${() => to('#/settings/appearance')}>Appearance<//>
+      <${MenuItem} icon="tag" onClick=${() => to('#/settings/tags')}>Tags<//>
       <${MenuItem} icon="plug" onClick=${() => to('#/settings/providers')}>Providers and agents<//>
       ${config?.roots?.length > 0 && html`<${MenuItem} icon="folder" onClick=${() => to('#/files')}>Files<//>`}
       <${MenuItem} icon="key" keys="?" onClick=${() => store.set({ overlay: { type: 'shortcuts' } })}>Keyboard shortcuts<//>

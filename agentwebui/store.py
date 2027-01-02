@@ -1,4 +1,4 @@
-"""Chats, messages, attached files, projects and cached agent options in one SQLite file. Calls are short and local,
+"""Chats, messages, attached files, projects, tags and cached agent options in one SQLite file. Calls are short and local,
 so they run on the event loop.
 
 Messages form a tree: each one records the message it follows (`parent`), and a chat points at the last message of
@@ -59,6 +59,17 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tags (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    color TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_tags (
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (chat_id, tag_id)
+);
 CREATE TABLE IF NOT EXISTS tasks (
     chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -84,6 +95,7 @@ CREATE TABLE IF NOT EXISTS agent_quota (
 CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat_id, id);
 CREATE INDEX IF NOT EXISTS chats_updated ON chats (updated_at DESC);
 CREATE INDEX IF NOT EXISTS files_chat ON files (chat_id);
+CREATE INDEX IF NOT EXISTS chat_tags_tag ON chat_tags (tag_id);
 """
 
 # Columns added after the first release, so an existing chats.db gains them on start.
@@ -101,6 +113,7 @@ COLUMNS = {
 }
 CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
                "unread", "queue", "server")
+TAG_COLORS = ("blue", "green", "orange", "purple", "red", "teal", "yellow", "pink", "gray")  # --tag-* in tokens.css
 
 
 @contextmanager
@@ -233,6 +246,7 @@ class Store:
             self.add_message(copy["id"], message["role"], message["content"], message["parts"], meta)
             if message["id"] == upto:
                 break
+        self.set_chat_tags(copy["id"], self.chat_tags(chat_id))
         return self.get_chat(copy["id"])
 
     def set_replying(self, chat_id: str, message_id: int) -> None:
@@ -453,6 +467,47 @@ class Store:
     def delete_project(self, project_id: str) -> bool:
         self.db.execute("UPDATE chats SET project_id = '' WHERE project_id = ?", (project_id,))
         return self.db.execute("DELETE FROM projects WHERE id = ?", (project_id,)).rowcount > 0
+
+    # --- tags ---
+    def list_tags(self) -> list[dict[str, Any]]:
+        rows = self.db.execute("SELECT id, name, color FROM tags").fetchall()
+        return sorted((dict(row) for row in rows), key=lambda tag: tag["name"].casefold())
+
+    def save_tag(self, tag_id: str | None, **fields: str) -> dict[str, Any]:
+        """Add a tag, or change its `name` or `color`. A new tag without a color gets the one used least."""
+        if tag_id is None:
+            tag_id = secrets.token_hex(6)
+            used = [tag["color"] for tag in self.list_tags()]
+            self.db.execute("INSERT INTO tags (id, name, color, created_at) VALUES (?, ?, ?, ?)",
+                            (tag_id, fields["name"], fields.get("color") or min(TAG_COLORS, key=used.count), time.time()))
+        else:
+            for key in ("name", "color"):
+                if key in fields:
+                    self.db.execute(f"UPDATE tags SET {key} = ? WHERE id = ?", (fields[key], tag_id))
+        return next(tag for tag in self.list_tags() if tag["id"] == tag_id)
+
+    def delete_tag(self, tag_id: str) -> bool:
+        return self.db.execute("DELETE FROM tags WHERE id = ?", (tag_id,)).rowcount > 0
+
+    def chat_tags(self, chat_id: str) -> list[str]:
+        return [row["tag_id"] for row in self.db.execute("SELECT tag_id FROM chat_tags WHERE chat_id = ? ORDER BY rowid",
+                                                         (chat_id,))]
+
+    def set_chat_tags(self, chat_id: str, tags: list[str]) -> None:
+        with self._together():
+            self.db.execute("DELETE FROM chat_tags WHERE chat_id = ?", (chat_id,))
+            self.db.executemany("INSERT INTO chat_tags (chat_id, tag_id) VALUES (?, ?)", [(chat_id, tag) for tag in tags])
+
+    @contextmanager
+    def _together(self) -> Iterator[None]:
+        """All the changes inside, or none of them."""
+        self.db.execute("BEGIN")
+        try:
+            yield
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        self.db.execute("COMMIT")
 
     # --- what each agent offers (model, effort, …), so the home screen can show it before a session exists ---
     def agent_options(self, agent_id: str) -> list[dict[str, Any]] | None:
