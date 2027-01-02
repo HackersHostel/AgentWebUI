@@ -68,6 +68,7 @@ unless you pick a font other than Geist.
 | **Pickers** | A model or agent can ask you to choose with a ```` ```choices ```` block: single, multiple, confirm, text, scale, number, date, searchable list, ranking, or several questions with a review step. Your answer goes back as your next message. |
 | **Agents** | The agent bar reads *agent › model › folder*, then the agent's mode. The model menu lists the agent's own models, effort and toggles (ACP `configOptions`); switch mid-chat, and the choice survives a restart. Type `/` for the agent's slash commands. When an agent reports an account quota, such as Codex does for ChatGPT, the agent bar shows what is left of each window and Context lists the reset times. While the page is open and the agent is running, it refreshes about once a minute, even between replies. Once the agent stops, restarts or changes provider, the last report stays visible, marked as last known. |
 | **Projects** | A folder, a default agent or model, and standing instructions. Chats are grouped under it in the sidebar. |
+| **Tags** | A name and a color, to sort chats your own way. Right-click a chat, or open its menu, to tag it, or pick tags while you start one. A project can have tags too, which its new chats get. Pick some under Tags in the sidebar to list only the chats that have them all. Change the tags themselves in Settings. |
 | **Files & Git** | Browse, view, edit, upload, rename and delete inside `FILES_ROOTS`; ⌘P go to file; search in files; `git` status, diff, commit, branch, pull, push and clone with the server's own Git sign-in. Start an agent chat in any folder. |
 | **Voice** | Dictate into the message box, have replies read aloud, or talk hands-free in voice mode. It is the browser's own speech: audio never reaches the server. |
 | **Notifications** | In-app and browser notifications when a reply finishes, fails or waits for you, and an optional webhook (Slack, Teams, ntfy, …) that works with every tab closed. |
@@ -267,6 +268,12 @@ install script, and the `data` volume (`/data` inside the container) with Docker
 | `files/` | The attachments and uploads themselves, and the images and files agents send into a chat. |
 | `secret.key` | Signs the sign-in cookie (with `PASSWORD`). Losing it, or changing `PASSWORD`, signs every browser out. |
 | `backups/` | Copies made by `agentwebui backup`. |
+| `servers/` | An empty file for each running server, so that several can share the folder. Nothing to back up. |
+
+Several servers on one computer can share a `DATA_DIR`, for example one per dev container with the same home folder.
+They show the same chats, and one of them at a time answers in a chat. When a chat goes on in another server, the
+background tasks its agent left running end. The folder must be on a local disk: SQLite doesn't lock reliably on a
+network drive.
 
 Temporary chats are never written here, and files an agent writes in its folder stay in that folder.
 

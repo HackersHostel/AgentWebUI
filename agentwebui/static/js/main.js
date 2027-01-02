@@ -14,7 +14,7 @@ import { SignIn, SystemState, OfflineBanner, Loading, LoginEnded, backAfterLogin
 import { FilesScreen, FilePicker } from './files.js';
 import { ProjectDialog, MoveDialog } from './projects.js';
 import { VoiceMode } from './voice.js';
-import { loadConfig, loadChats, loadProjects, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel, refreshAgentQuota, pollTasks } from './actions.js';
+import { loadConfig, loadChats, loadProjects, loadTags, onRoute, newChat, openPalette, openPicker, toggleSidebar, stop, renameChat, chatTarget, switchModel, refreshAgentQuota, pollTasks } from './actions.js';
 
 const prefs = loadPrefs();
 store.set({ prefs, chatPrefs: loadChatPrefs(), sidebar: local.get('sidebar', 'open') });
@@ -127,7 +127,7 @@ function App() {
     window.addEventListener('keydown', onKey);
     const online = () => { store.set({ offline: false }); loadChats(); };
     const offline = () => store.set({ offline: true });
-    const back = () => { if (store.get().signedIn && !document.hidden) loadChats(); }; // the open chat is read now
+    const back = () => { if (store.get().signedIn && !document.hidden) { loadChats(); loadProjects(); loadTags(); } }; // the open chat is read now
     document.addEventListener('visibilitychange', back);
     window.addEventListener('online', online);
     window.addEventListener('offline', offline);
@@ -151,7 +151,7 @@ async function boot() {
     const config = await loadConfig();
     brandDefaults(config.brand);
     refreshKnownQuotas();
-    await Promise.all([loadChats(), loadProjects()]);
+    await Promise.all([loadChats(), loadProjects(), loadTags()]);
     const { chats, chatPrefs } = store.get();
     if (!location.hash.replace(/^#\/?/, '') && chatPrefs.startPage === 'last' && chats.find((c) => !c.archived)) {
       history.replaceState(null, '', `#/c/${chats.find((c) => !c.archived).id}`);

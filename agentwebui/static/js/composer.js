@@ -10,6 +10,7 @@ import {
 import { askAside, closeAside } from './actions.js';
 import { Attachments, Markdown } from './messages.js';
 import { QuotaSummary } from './quota.js';
+import { NewChatTags } from './tags.js';
 import { useDictation, canDictate } from './voice.js';
 
 export function TargetButton({ value, onClick, big }) {
@@ -37,6 +38,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   const projectMenu = useToggle();
   const running = !!live?.running;
   const waiting = !!live?.waiting;
+  const elsewhere = !!chat?.elsewhere && !running; // another session answers in this chat; sending would be refused
   const info = describeTarget(target);
   const isAgent = info?.kind === 'agent';
   const dictation = useDictation((words) => setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${words}`));
@@ -81,17 +83,17 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
     }
   };
 
-  const suggestion = chat && !running && !text && !files.length && !dictation.listening ? chat.agent?.suggestion : '';
+  const suggestion = chat && !running && !elsewhere && !text && !files.length && !dictation.listening ? chat.agent?.suggestion : '';
   const takeSuggestion = () => { setText(suggestion); area.current?.focus(); };
   const commands = isAgent ? (live?.commands || chat?.agent?.commands || []) : [];
   const slash = isAgent && /^\/\S*$/.test(text) ? withAside(commands, chat).filter((c) => `/${c.name}`.startsWith(text)) : [];
+  const question = isAgent && chat && withAside(commands).length > commands.length && /^\/btw\s+(\S[\s\S]*)$/.exec(text.trim())?.[1];
   useEffect(() => setHotCommand(0), [text]);
 
   const submit = async () => {
     const message = text.trim();
-    const question = isAgent && chat && withAside(commands).length > commands.length && /^\/btw\s+(\S[\s\S]*)$/.exec(message)?.[1];
     if (question) { dictation.stop(); setText(''); askAside(chat.id, question); return; }
-    if ((!message && !files.length) || !target || busy.length) return;
+    if ((!message && !files.length) || elsewhere || !target || busy.length) return;
     dictation.stop();
     const sent = files;
     setText('');
@@ -148,6 +150,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
   const placeholder = dictation.listening ? 'Listening…'
     : suggestion ? suggestion
     : big ? (temporary ? 'Ask anything. This chat won’t be saved.' : 'How can I help?')
+    : elsewhere ? 'Being answered in another session. The reply shows here when it is done.'
     : waiting ? 'Answer above. A message you send now waits for the reply to end…'
     : running ? 'Type your next message. It waits for this reply to end…'
     : `Reply to ${name}…`;
@@ -177,9 +180,10 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
       <input type="file" multiple hidden ref=${picker} onChange=${(e) => { attachFiles([...e.target.files]); e.target.value = ''; }} />
       <input type="file" accept="image/*" capture="environment" multiple hidden ref=${photos} onChange=${(e) => { attachFiles([...e.target.files]); e.target.value = ''; }} />
       ${big && !temporary && html`<button class=${cx('chip', currentProject && 'on')} ref=${projectMenu.ref} aria-haspopup="menu" onClick=${projectMenu.toggle}>
-        <${Icon} name="layers" size=${14} />${currentProject ? currentProject.name : 'No project'}</button>`}
+        <${Icon} name="layers" size=${14} /><span class="t">${currentProject ? currentProject.name : 'No project'}</span></button>
+        <${NewChatTags} />`}
       ${temporary && html`<span class="chip on" title="Not saved; gone when you leave"><${Icon} name="temporary" size=${14} />Temporary</span>`}
-      <span style="flex: 1"></span>
+      <span class=${cx('gap', big && !isAgent && !temporary && 'breaks')}></span>
       ${suggestion && html`<button class="chip" aria-label=${`Use the suggested reply: ${suggestion}`} title="Put the suggested reply in the box  Tab" onClick=${takeSuggestion}>Use suggestion<span class="kbd">Tab</span></button>`}
       ${!isAgent && html`<${TargetButton} value=${target} big=${big} onClick=${pickTarget} />`}
       ${canDictate && html`<button class=${cx('ib', dictation.listening && 'rec')} aria-label=${dictation.listening ? 'Stop dictating' : 'Dictate'} aria-pressed=${dictation.listening}
@@ -189,7 +193,7 @@ export function Composer({ chat, target, onTarget, cwd, onCwd, agentConfig, onAg
       ${running
         ? html`<button class="round-send" aria-label="Stop reply" title="Stop  Esc" onClick=${() => stop(chat.id)}><span class="stop"></span></button>
           ${(text.trim() || files.length > 0) && html`<button class="round-send" aria-label="Send after this reply" title="Send after this reply  ↵" disabled=${busy.length > 0} onClick=${submit}><${Icon} name="send" /></button>`}`
-        : (text.trim() || files.length || !canDictate || !target) && html`<button class="round-send" aria-label="Send" title="Send  ↵" disabled=${(!text.trim() && !files.length) || !target || busy.length > 0} onClick=${submit}
+        : (text.trim() || files.length || !canDictate || !target) && html`<button class="round-send" aria-label="Send" title="Send  ↵" disabled=${(!text.trim() && !files.length) || !target || (elsewhere && !question) || busy.length > 0} onClick=${submit}
             style=${big ? 'width: 34px; height: 34px' : ''}><${Icon} name="send" /></button>`}
     </div>
     ${plus.open && html`<${Menu} anchor=${plus.ref} onClose=${plus.close} label="Add" width=${230}>

@@ -80,11 +80,11 @@ an empty `providers` array and an `error` message.
 
 | Route | What it does |
 |---|---|
-| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting` and `queued` (the messages waiting for its reply to end) |
-| `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary"}`. `201` |
+| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting`, `queued` (the messages waiting for its reply to end), `elsewhere` (another server on the same `DATA_DIR` is answering in it; `queued` is empty then) and `moved` (another server gave its last reply) |
+| `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary", "tags"}`. Without `tags` (a list of tag ids), it gets its project's. `201` |
 | `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state. With `?limit=<n>`, only the newest messages; `earlier` says how many came before them. With `&from=<message id>`, at least from that message on |
 | `GET /api/chats/{id}/messages?before=<message id>&limit=<n>` | The messages before that one: `{"messages", "earlier"}`. All of them without `limit` |
-| `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, `unread`, or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
+| `PATCH /api/chats/{id}` | Change `title`, `pinned`, `archived`, `project_id`, `unread`, `tags` (a list of tag ids, which replaces the ones it has), or set `asks` to `false`; for a model chat also `config` (`temperature` 0 to 2, `max_tokens`, `instructions`) and `target` (another model) |
 | `DELETE /api/chats/{id}` | Delete it and its files. `409` while a reply runs. `204` |
 | `POST /api/chats/{id}/clone` | Copy the chat, or with `{"upto": <message id>}` branch it from that message. With `{"target": "agent:<id>"}` the copy is for that agent, in the same folder with the agent's own settings; its first prompt includes the text of the copied messages, up to 100,000 characters, newest first. `201` |
 | `GET /api/search?q=` | Chats whose title or messages match |
@@ -113,7 +113,7 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 | `POST /api/chats/{id}/mode` | Switch an agent chat's mode: `{"mode": "<mode id>"}` |
 | `POST /api/chats/{id}/config` | Change an agent option: `{"id": "<option id>", "value": "<choice>"` or `true`/`false}`. `409` while a reply runs, `422` for an unknown option or choice, `403` for the model with `LOCK_MODEL` |
 
-A chat runs one reply at a time; sending while one runs gives `409`. The reply carries on when the request that
+A chat runs one reply at a time, also across servers that share a `DATA_DIR`; sending while one runs gives `409`. The reply carries on when the request that
 started it closes, so a script can send, disconnect, and pick it up again from `/events`.
 
 ### Files
@@ -131,9 +131,20 @@ Files are served with `Content-Security-Policy: sandbox` and `nosniff`, so an HT
 | Route | What it does |
 |---|---|
 | `GET /api/projects` | Every project |
-| `POST /api/projects` | Create one: `{"name", "folder", "target", "instructions", "config"}`. `201` |
-| `PATCH /api/projects/{id}` | Change any of those fields |
+| `POST /api/projects` | Create one: `{"name", "folder", "target", "instructions", "config", "tags"}`. New chats in it start with its `tags`, a list of tag ids. `201` |
+| `PATCH /api/projects/{id}` | Change any of those fields. `tags` replaces the ones it has; the chats already in it keep theirs |
 | `DELETE /api/projects/{id}` | Delete it. `204` |
+
+### Tags
+
+A chat or project lists its tags by id, in `tags`. Copies of a chat keep them, and temporary chats have none.
+
+| Route | What it does |
+|---|---|
+| `GET /api/tags` | Every tag, by name: `{"id", "name", "color"}` |
+| `POST /api/tags` | Create one: `{"name", "color"}`. The color is `blue`, `green`, `orange`, `purple`, `red`, `teal`, `yellow`, `pink` or `gray`; without one, it gets the color used least. `201`, or `409` when the name is taken |
+| `PATCH /api/tags/{id}` | Change its name or color |
+| `DELETE /api/tags/{id}` | Delete it, also from the chats and projects that have it. `204` |
 
 ### Files and Git inside `FILES_ROOTS`
 

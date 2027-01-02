@@ -46,6 +46,39 @@
 .account .r { font-size: 12px; color: var(--tx-3); }
 .rail { width: 56px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; background: var(--bg-side); border-right: 1px solid var(--line); height: 100%; }
 
+/* tags: `--c` is the color, one of --tag-* */
+.tag-mark { display: inline-block; width: 4px; height: 12px; border-radius: 2px; background: var(--c); flex: none; }
+.tag-marks { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; color: var(--tx-3); }
+.tag { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 180px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--tx-2); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.tag .t, .tag-list .t, .mi > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi > .t { flex: 1; }
+/* A narrow header has room for the marks only. */
+.crumbs { container-type: inline-size; }
+@container (max-width: 480px) { .tag-pills .tag { padding: 0 6px; flex: none; } .tag-pills .tag .t { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); } }
+.tag-pills { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.tag-filter { display: flex; align-items: flex-start; gap: 6px; padding: 12px 2px 0 10px; }
+.tag-filter > div { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.tag-filter .btn { height: 22px; padding: 0 6px; }
+button.tag { border: 0; font-family: inherit; cursor: pointer; }
+button.tag:hover { color: var(--tx); background: color-mix(in srgb, var(--c) 24%, transparent); }
+.tag-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tag-list { max-height: 264px; overflow-y: auto; }
+.tag-list .mi[disabled] { opacity: .5; cursor: default; }
+.tag-list .cb { width: 16px; height: 16px; border-radius: 4px; }
+.tag-list .cb .i { color: var(--on-ac); }
+.mi.tag-back { font-weight: 600; }
+.tag-choice { display: inline-flex; align-items: center; gap: 10px; }
+.tag-add { display: flex; gap: 8px; }
+.tag-add .inp { flex: 1; min-width: 0; }
+.tag-add .btn { height: 36px; }
+.tag-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px 8px 16px; }
+.tag-row + .tag-row { border-top: 1px solid var(--line); }
+.tag-row.edit { flex-wrap: wrap; background: var(--bg-hover); }
+.tag-row.edit .inp { width: 200px; height: 32px; }
+.tag-colors { display: flex; flex-wrap: wrap; gap: 9px; flex: 1 1 270px; }
+.tag-colors .swatch { width: 22px; height: 22px; background: var(--c); }
+.tag-colors .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--c); }
+
 /* home */
 .home { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .home-header { height: 52px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px; }
@@ -98,7 +131,11 @@
 .composer.big .composer-bar { padding: 8px 10px 10px 12px; }
 .composer .attach { border: 1px solid var(--line-2); border-radius: 999px; width: 30px; height: 30px; }
 .composer.big .attach { width: 32px; height: 32px; }
-.composer.big .chip { height: 32px; font-size: 12.5px; padding: 0 12px; }
+.composer.big .chip { height: 32px; font-size: 12.5px; padding: 0 12px; min-width: 0; }
+.composer.big .chip .t { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.composer-bar .gap { flex: 1; }
+/* a phone has no room for the project, the tags and the model on one line */
+@media (max-width: 480px) { .composer.big .composer-bar:has(.breaks) { flex-wrap: wrap; } .composer-bar .breaks { flex-basis: 100%; } .breaks ~ .target-btn { margin-right: auto; } }
 .target-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--tx-2); font: inherit; font-size: 13px; cursor: pointer; min-width: 0; max-width: 260px; }
 .target-btn:hover { background: var(--bg-hover); color: var(--tx); }
 .target-btn .tdot { width: 16px; height: 16px; border-radius: 5px; flex: none; }

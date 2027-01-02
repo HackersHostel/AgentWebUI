@@ -33,6 +33,13 @@ function read(chat) {
   api(`/api/chats/${chat.id}`, { method: 'PATCH', body: { unread: false } }).catch(() => { /* the next look tries again */ });
 }
 
+// While another server answers in the chat on screen you can't send there: look more often than the 15 seconds for its end.
+let looking = 0;
+function lookAgain() {
+  clearTimeout(looking);
+  looking = setTimeout(() => { if (store.get().chat?.elsewhere) loadChats(); }, 2000);
+}
+
 export async function loadChats() {
   try {
     const chats = await api('/api/chats');
@@ -42,9 +49,15 @@ export async function loadChats() {
     const patch = fresh && (fresh.title !== chat.title || fresh.pinned !== chat.pinned || fresh.archived !== chat.archived || fresh.project_id !== chat.project_id)
       ? { chats, chat: { ...chat, title: fresh.title, pinned: fresh.pinned, archived: fresh.archived, project_id: fresh.project_id } } : { chats };
     const before = store.get().chats;
-    if (patch.chat || fresh) patch.chat = { ...(patch.chat || chat), tasks: fresh.tasks };
+    if (patch.chat || fresh) patch.chat = { ...(patch.chat || chat), tasks: fresh.tasks, tags: fresh.tags };
     store.set(patch);
+    const known = new Set(store.get().tags.map((t) => t.id));
+    if (chats.some((c) => c.tags.some((t) => !known.has(t)))) loadTags(); // made in another browser
     watchTasks(before, chats, chat);
+    // Another server on the same DATA_DIR started, finished or added a reply in the chat on screen: show it.
+    if (fresh && !chat.loading && !store.get().live[chat.id]?.running
+      && (fresh.elsewhere !== !!chat.elsewhere || (fresh.moved && fresh.updated_at !== chat.updated_at))) openChat(chat.id);
+    else if (fresh?.elsewhere) lookAgain();
   }
   catch (e) { if (e.status !== 401) store.set({ offline: e.status === 0 }); }
 }
@@ -53,6 +66,56 @@ export async function loadProjects() {
   try { store.set({ projects: await api('/api/projects') }); }
   catch { /* the sidebar shows none */ }
 }
+
+// --- tags ---
+export async function loadTags() {
+  try { store.set({ tags: await api('/api/tags') }); }
+  catch { /* the chats show none */ }
+}
+
+export async function saveTag(id, fields) {
+  try {
+    const tag = await api(`/api/tags${id ? `/${id}` : ''}`, { method: id ? 'PATCH' : 'POST', body: fields });
+    await loadTags();
+    return tag;
+  } catch (e) { toast(e.message); return null; }
+}
+
+export async function deleteTag(id) {
+  try { await api(`/api/tags/${id}`, { method: 'DELETE' }); }
+  catch (e) { toast(e.message); }
+  await Promise.all([loadTags(), loadProjects(), loadChats()]);
+}
+
+// Shown at once and saved in the order you click, one after the other.
+let tagging = Promise.resolve(), toSave = 0;
+export function setTags(id, tags, { undo = false } = {}) {
+  const before = store.get().chats.find((c) => c.id === id)?.tags || [];
+  store.set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, tags } : c)), chat: s.chat?.id === id ? { ...s.chat, tags } : s.chat }));
+  toSave += 1;
+  tagging = tagging.then(async () => {
+    try { await api(`/api/chats/${id}`, { method: 'PATCH', body: { tags } }); }
+    catch (e) { toast(e.message); }
+    toSave -= 1;
+    if (!toSave) await loadChats();
+  });
+  if (undo) toast(`Removed ${before.length === 1 ? 'the tag' : `${before.length} tags`}.`, { action: 'Undo', onAction: () => setTags(id, before) });
+  return tagging;
+}
+
+// The tags a new chat will get: the ones you picked for it (`draftTags`), or else its project's.
+const projectTags = (id, projects = store.get().projects) => projects.find((p) => p.id === id)?.tags || [];
+export const newChatTags = ({ draftTags, draftProject, projects }) => draftTags || projectTags(draftProject, projects);
+
+// Put the new chat in a project, or in none. Tags you picked yourself stay; those of the project change along.
+export function draftInProject(id) {
+  const { draftTags, draftProject } = store.get();
+  const before = projectTags(draftProject);
+  store.set({ draftProject: id, draftTags: draftTags && [...new Set([...draftTags.filter((t) => !before.includes(t)), ...projectTags(id)])] });
+}
+
+// The tags the chat list is filtered by, without deleted ones.
+export const tagFilter = ({ tagFilter: ids, tags } = store.get()) => ids.filter((id) => tags.some((t) => t.id === id));
 
 export function targets(config = store.get().config) {
   if (!config) return [];
@@ -112,8 +175,10 @@ function forgetTemporary(id) {
   api(`/api/chats/${id}`, { method: 'DELETE' }).catch(() => {});
 }
 
+// A new chat starts with the tags the sidebar is filtered by, so it shows up there.
 export function newChat(target, { temporary = false, project = null } = {}) {
-  const patch = { draftTemporary: temporary };
+  const filter = tagFilter();
+  const patch = { draftTemporary: temporary, draftTags: filter.length ? [...new Set([...filter, ...projectTags(project)])] : null };
   if (target) patch.draftTarget = target;
   if (project !== undefined) patch.draftProject = project;
   store.set(patch);
@@ -152,6 +217,7 @@ export async function openChat(id) {
     }
     store.set({ chat });
     if (chat.agent?.suggesting) loadSuggestion(id); // the reply ended just before the page was loaded
+    if (chat.elsewhere) lookAgain();
     if (chat.running && !store.get().live[id]?.following) {
       setLive(id, { running: true, parts: [], following: true });
       const response = await api(`/api/chats/${id}/events`, { raw: true });
@@ -358,7 +424,7 @@ export async function interruptWith(id, itemId) {
 }
 
 // Send a message. A new chat is created first from the home screen's choices (target, folder, the agent's
-// model and options, project, temporary). `edit` sends a new version of an earlier message.
+// model and options, project, temporary) and the tags picked there. `edit` sends a new version of an earlier message.
 export async function send(text, { target, cwd, files = [], config, project, temporary, edit } = {}) {
   const state = store.get();
   let chat = state.chat;
@@ -371,10 +437,11 @@ export async function send(text, { target, cwd, files = [], config, project, tem
         ...(prefs.temperature != null ? { temperature: prefs.temperature } : {}),
         ...(prefs.maxTokens ? { max_tokens: prefs.maxTokens } : {}),
       } : config;
-      chat = await api('/api/chats', { method: 'POST', body: { target, cwd, config: modelConfig, project_id: project || undefined, temporary: !!temporary } });
+      chat = await api('/api/chats', { method: 'POST', body: { target, cwd, config: modelConfig, project_id: project || undefined, temporary: !!temporary,
+        tags: temporary || !state.draftTags ? undefined : state.draftTags.filter((id) => state.tags.some((t) => t.id === id)) } });
       const title = (text || files[0]?.name || '').split('\n')[0].slice(0, 60);
       chat = { ...chat, title };
-      store.set({ chat: { ...chat, messages: [], running: true }, draftTarget: null, draftTemporary: false });
+      store.set({ chat: { ...chat, messages: [], running: true }, draftTarget: null, draftTemporary: false, draftTags: null });
       if (!chat.temporary) store.set((s) => ({ chats: [{ ...chat, running: true }, ...s.chats] }));
       history.pushState(null, '', `#/c/${chat.id}`);
       store.set({ route: { name: 'chat', id: chat.id } });
