@@ -34,6 +34,8 @@ log = logging.getLogger("agentwebui")
 STATIC = Path(__file__).parent / "static"
 COOKIE = "awl_session"
 CANCEL_GRACE = 15
+HANDOVER = 5  # seconds to wait until another server has let go of an agent session
+ELSEWHERE = "this chat is being answered in another session"
 TASK_GRACE = 3  # seconds an agent gets to go on after a background task, before the webhook hears of the task
 OPEN_PATHS = {"/", "/embed", "/api/health", "/api/session", "/api/login", "/manifest.webmanifest", "/brand/logo"}
 FOLDER_TIMEOUT = 3  # seconds FOLDER_COMMAND may take
@@ -82,8 +84,7 @@ def create_app(settings: Settings) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=(settings.upload_mb * 4 // 3 + 2) * 1024 * 1024)
     app[SETTINGS] = settings
     app[STORE] = Store(settings.data_dir / "chats.db")
-    for chat_id in app[STORE].lose_tasks():
-        app[STORE].update_chat(chat_id, touch=False, unread=1)
+    _lose_tasks(app)
     app[TEMP] = Store(":memory:")  # temporary chats: never written to disk, gone on restart
     app[AGENTS] = Agents(settings.agents, settings.agent_idle_minutes)
     for process in app[AGENTS].processes.values():
@@ -101,7 +102,7 @@ def create_app(settings: Settings) -> web.Application:
         if agent.models and cached is not None:
             app[STORE].set_agent_options(agent.id, restrict_models(cached, agent.models))
     app[TURNS] = {}
-    app[QUEUES] = {chat: [{**item, "held": True} for item in queue] for chat, queue in app[STORE].queues().items()}
+    app[QUEUES] = {}
     app[LOGINS] = {}
     app[EMBEDS] = {}
     app[TITLES] = {}
@@ -192,7 +193,9 @@ async def _lifetime(app: web.Application):
     app[PROVIDERS].locality.start()  # in the background: no page waits for these checks
     app[AGENTS].start_reaper()
     _close_interrupted(app)
+    watch = asyncio.create_task(_watch(app))
     yield
+    watch.cancel()
     await _end_replies(app)  # any that started since the shutdown began
     await app[AGENTS].close()
     await app[PROVIDERS].locality.close()
@@ -219,6 +222,33 @@ def _close_interrupted(app: web.Application) -> None:
     for chat_id, message_id in app[STORE].interrupted():
         app[STORE].add_message(chat_id, "assistant", "", [], {"stop_reason": "cancelled", "restarted": True}, parent=message_id)
         app[STORE].update_chat(chat_id, touch=False, unread=1)
+
+
+def _lose_tasks(app: web.Application) -> None:
+    """The same for background tasks: no agent is left that could report how they ended."""
+    for chat_id in app[STORE].lose_tasks(gone=True):
+        app[STORE].update_chat(chat_id, touch=False, unread=1)
+
+
+async def _watch(app: web.Application) -> None:
+    """Other servers can share DATA_DIR. Let go of the agent sessions they go on with, since some agents (Codex) refuse
+    to load a session another process has open, and clean up after a server that crashed."""
+    store = app[STORE]
+    while store.servers is not None:
+        await asyncio.sleep(1)
+        try:
+            _close_interrupted(app)
+            _lose_tasks(app)
+            for process in app[AGENTS].processes.values():
+                await process.renew()
+            held = {(agent, key): process for agent, process in app[AGENTS].processes.items()
+                    for key, session in process.sessions.items()
+                    if session.turn is None and not session.loading}
+            if held:
+                for found in store.continued([key for _, key in held]) & held.keys():
+                    await held[found].forget(found[1])
+        except Exception:
+            log.exception("looking after the chats of other servers failed")
 
 
 def _assets_version() -> str:
@@ -603,21 +633,38 @@ async def agent_quota(request: web.Request) -> web.Response:
     return web.json_response({"quota": process.quota, "quotaStale": process.quota_stale})
 
 
-def _live(app: web.Application, chat: dict[str, Any]) -> dict[str, Any]:
+def _live(app: web.Application, chat: dict[str, Any], elsewhere: set[str] | None = None) -> dict[str, Any]:
+    """The chat with what goes on in it. `elsewhere`: another server on the same DATA_DIR is answering in it;
+    `moved`: another server gave its last reply."""
     store = _store(app, chat["id"])
-    chat = {**chat, "tasks": _tasks(store, chat["id"]), "tags": store.chat_tags(chat["id"])}
     turn = app[TURNS].get(chat["id"])
-    return {**chat, "running": turn is not None, "waiting": bool(turn and turn.waiting),
-            "temporary": chat["id"].startswith("t"), "queued": list(app[QUEUES].get(chat["id"], []))}
+    if elsewhere is None:
+        elsewhere = app[STORE].elsewhere()
+    return {**{k: v for k, v in chat.items() if k not in ("server", "answering", "queue")},
+            "tasks": _tasks(store, chat["id"]), "tags": store.chat_tags(chat["id"]),
+            "running": turn is not None, "waiting": bool(turn and turn.waiting),
+            "temporary": chat["id"].startswith("t"),
+            "queued": [] if chat["id"] in elsewhere else list(_waiting(app, chat)),
+            "elsewhere": chat["id"] in elsewhere, "moved": chat["server"] not in ("", store.server)}
+
+
+def _busy(app: web.Application, chat_id: str) -> str:
+    """Why this chat can't change right now, or an empty text."""
+    if chat_id in app[TURNS]:
+        return "a reply is still running in this chat"
+    return ELSEWHERE if chat_id in app[STORE].elsewhere() else ""
 
 
 async def list_chats(request: web.Request) -> web.Response:
-    return web.json_response([_live(request.app, chat) for chat in request.app[STORE].list_chats()])
+    store = request.app[STORE]
+    elsewhere = store.elsewhere()
+    return web.json_response([_live(request.app, chat, elsewhere) for chat in store.list_chats()])
 
 
 async def search(request: web.Request) -> web.Response:
-    query = request.query.get("q", "")[:200]
-    return web.json_response([_live(request.app, chat) for chat in request.app[STORE].search(query)])
+    query, store = request.query.get("q", "")[:200], request.app[STORE]
+    elsewhere = store.elsewhere()
+    return web.json_response([_live(request.app, chat, elsewhere) for chat in store.search(query)])
 
 
 def _model_params(raw: Any) -> dict[str, Any]:
@@ -763,8 +810,8 @@ async def update_chat(request: web.Request) -> web.Response:
             return _error(422, "only a model chat can switch to another model")
         if request.app[SETTINGS].provider(provider_id) is None or not model:
             return _error(422, f"unknown model {target!r}")
-        if chat["id"] in request.app[TURNS]:
-            return _error(409, "a reply is still running in this chat")
+        if busy := _busy(request.app, chat["id"]):
+            return _error(409, busy)
         fields["target"] = target
     if "tags" in body:
         if chat["id"].startswith("t"):
@@ -779,7 +826,7 @@ async def update_chat(request: web.Request) -> web.Response:
 
 async def delete_chat(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
-    if chat["id"] in request.app[TURNS]:
+    if _busy(request.app, chat["id"]):
         return _error(409, "stop the reply first")
     request.app[QUEUES].pop(chat["id"], None)
     files = _store(request.app, chat["id"]).delete_chat(chat["id"])
@@ -883,6 +930,8 @@ async def send_message(request: web.Request) -> web.StreamResponse:
         if chat["kind"] == "agent":
             return _error(422, "an agent remembers the conversation, so its messages can't be edited")
         parent = edited["parent"]
+    if not _claim(request.app, chat["id"]):
+        return _error(409, ELSEWHERE)
     request.app[STORE].claim_files([f["id"] for f in files], chat["id"])
     user = store.add_message(chat["id"], "user", text, meta={"files": files} if files else None, parent=parent)
     user = next((m for m in store.messages(chat["id"]) if m["id"] == user["id"]), user)  # with its versions
@@ -894,7 +943,9 @@ async def send_message(request: web.Request) -> web.StreamResponse:
 async def unqueue_message(request: web.Request) -> web.Response:
     """Take a waiting message back. The answer is the message, so the page can put it in the message box."""
     chat = _chat_or_404(request)
-    queue = request.app[QUEUES].get(chat["id"], [])
+    if chat["id"] in request.app[STORE].elsewhere():
+        return _error(409, ELSEWHERE)
+    queue = _waiting(request.app, chat)
     item = next((i for i in queue if i["id"] == request.match_info["item"]), None)
     if item is None:
         return _error(404, "that message was already sent or removed")
@@ -909,7 +960,7 @@ async def send_queued_now(request: web.Request) -> web.Response:
     """Give a waiting message to the agent while it works, instead of when its reply ends."""
     chat = _chat_or_404(request)
     app = request.app
-    queue = app[QUEUES].get(chat["id"], [])
+    queue = _waiting(app, chat)
     item = next((i for i in queue if i["id"] == request.match_info["item"]), None)
     if item is None:
         return _error(404, "that message was already sent or removed")
@@ -927,6 +978,7 @@ async def send_queued_now(request: web.Request) -> web.Response:
         taken = await process.steer(chat["session_id"], blocks)
     except AgentError as exc:
         taken, problem = False, str(exc)
+    queue[:] = [i for i in queue if i["id"] != item["id"]]  # read again from the store if the reply ended meanwhile
     if taken:
         _keep_queue(app, chat["id"])
         turn.add_message(item["text"], item["files"])
@@ -943,7 +995,7 @@ async def interrupt_with(request: web.Request) -> web.Response:
     """Stop the reply and send a waiting message right after it. The other waiting messages follow as usual."""
     chat = _chat_or_404(request)
     app = request.app
-    queue = app[QUEUES].get(chat["id"], [])
+    queue = _waiting(app, chat)
     item = next((i for i in queue if i["id"] == request.match_info["item"]), None)
     if item is None:
         return _error(404, "that message was already sent or removed")
@@ -956,6 +1008,24 @@ async def interrupt_with(request: web.Request) -> web.Response:
     turn.emit("queue", queued=list(queue))
     _stop(app, chat, turn)
     return web.Response(status=202)
+
+
+def _waiting(app: web.Application, chat: dict[str, Any]) -> list[dict[str, Any]]:
+    """The chat's waiting messages. Between replies they are all held, and the saved ones count: another server, or
+    this one before a restart, may have changed them."""
+    queue = app[QUEUES].setdefault(chat["id"], [])
+    if chat["id"] not in app[TURNS]:
+        queue[:] = [{**item, "held": True} for item in chat["queue"]]
+    return queue
+
+
+def _claim(app: web.Application, chat_id: str) -> bool:
+    """Take a chat for a reply, with the messages that wait in it. False while another server answers in it."""
+    store = _store(app, chat_id)
+    if not store.claim(chat_id):
+        return False
+    _waiting(app, store.get_chat(chat_id))  # type: ignore[arg-type]
+    return True
 
 
 def _keep_queue(app: web.Application, chat_id: str) -> None:
@@ -972,9 +1042,12 @@ def _send_next(app: web.Application, chat: dict[str, Any], hold: bool) -> bool:
     item = next((i for i in queue if not i["held"]), None)
     if item is None:
         return False
+    store = _store(app, chat["id"])
+    if not store.claim(chat["id"]):  # another server answers in the chat meanwhile
+        item["held"] = True
+        return False
     queue.remove(item)
     _keep_queue(app, chat["id"])
-    store = _store(app, chat["id"])
     user = store.add_message(chat["id"], "user", item["text"], meta={"files": item["files"]} if item["files"] else None)
     user = next((m for m in store.messages(chat["id"]) if m["id"] == user["id"]), user)
     _start(app, chat, user, user).emit("queue", queued=list(queue))
@@ -984,21 +1057,23 @@ def _send_next(app: web.Application, chat: dict[str, Any], hold: bool) -> bool:
 async def retry_reply(request: web.Request) -> web.StreamResponse:
     """Answer a message again. The new reply is another version beside the old one."""
     chat = _chat_or_404(request)
-    if chat["id"] in request.app[TURNS]:
-        return _error(409, "a reply is still running in this chat")
+    if busy := _busy(request.app, chat["id"]):
+        return _error(409, busy)
     store = _store(request.app, chat["id"])
     thread = store.messages(chat["id"])
     last = next((m for m in reversed(thread) if m["role"] == "user"), None)
     if last is None:
         return _error(422, "there is no message to answer")
+    if not _claim(request.app, chat["id"]):
+        return _error(409, ELSEWHERE)
     store.update_chat(chat["id"], touch=False, leaf=last["id"])
     return await _stream(request, _start(request.app, chat, last, None))
 
 
 async def show_version(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
-    if chat["id"] in request.app[TURNS]:
-        return _error(409, "a reply is still running in this chat")
+    if busy := _busy(request.app, chat["id"]):
+        return _error(409, busy)
     store = _store(request.app, chat["id"])
     message = (await _body(request)).get("message")
     if not isinstance(message, int) or not store.show_version(chat["id"], message):
@@ -1007,6 +1082,7 @@ async def show_version(request: web.Request) -> web.Response:
 
 
 def _start(app: web.Application, chat: dict[str, Any], message: dict[str, Any], user: dict[str, Any] | None) -> Turn:
+    """Start a reply in a chat this server has claimed. The end of the reply releases it."""
     turn = Turn(chat["id"], save=lambda name, mime, data: _save_blob(app, chat["id"], name, mime, data, "agent"))
     if user:
         turn.emit("user", message=user)
@@ -1049,7 +1125,7 @@ def _own_turn(app: web.Application, chat_id: str, why: str) -> Turn | None:
     """The agent goes on without a message, for example because a background task ended: that is a reply too."""
     store = _store(app, chat_id)
     chat, thread = store.get_chat(chat_id), store.messages(chat_id)
-    if chat is None or not thread or chat_id in app[TURNS]:
+    if chat is None or not thread or chat_id in app[TURNS] or chat["server"] != store.server or not _claim(app, chat_id):
         return None
     turn = _start(app, chat, thread[-1], None)
     turn.own, why = asyncio.get_running_loop().create_future(), " ".join(why.split())[:300]
@@ -1091,7 +1167,7 @@ async def set_config(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
     if chat["kind"] != "agent":
         return _error(422, "only an agent chat has agent options")
-    if chat["id"] in request.app[TURNS]:
+    if _busy(request.app, chat["id"]):
         return _error(409, "change it after this reply")
     body = await _body(request)
     config_id, value = str(body.get("id") or ""), body.get("value")
@@ -1183,16 +1259,22 @@ async def ask_aside(request: web.Request) -> web.Response:
         return _error(409, "only agents answer side questions")
     if not chat["session_id"]:
         return _error(409, "send a message first: a side question is about the conversation so far")
+    # Another server can have the session open, so don't load it here: Codex refuses that, but not to branch it.
+    _lose_tasks(request.app)  # of a server that is gone, before this one takes its place
+    away = not _store(request.app, chat["id"]).claim(chat["id"], "server")
     try:
-        if chat["session_id"] not in process.sessions:
+        if away:
+            await process.start()
+        elif chat["session_id"] not in process.sessions:
             if process.asides(chat["session_id"]) is False:
                 return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
             session_id, _, _ = await process.open(chat["cwd"], chat["session_id"])
             if session_id != chat["session_id"]:
                 return _error(409, f"{process.spec.name} does not remember this chat. Send a normal message instead.")
-        if not process.asides(chat["session_id"]):
+        can = process.asides(chat["session_id"])
+        if can is False or (can is None and not away):  # of a session that isn't open here, only the branch tells its modes
             return _error(409, f"{process.spec.name} can't answer side questions: it needs to branch a session and have a read-only mode")
-        answer = await process.ask_aside(chat["session_id"], question)
+        answer = await process.ask_aside(chat["session_id"], question, chat["cwd"], chat["config"])
     except AgentError as exc:
         return _error(502, str(exc))
     return web.json_response({"answer": answer})
@@ -1650,6 +1732,8 @@ def _asks(text: str) -> bool:
 async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, Any], turn: Turn) -> None:
     store, meta = _store(app, chat["id"]), {}
     chat = store.get_chat(chat["id"]) or chat  # the model may have changed since the request was read
+    moved = chat["server"] not in ("", store.server)  # another server gave the last reply
+    store.update_chat(chat["id"], touch=False, server=store.server)
     store.set_replying(chat["id"], message["id"])
     try:
         if chat["kind"] == "model":
@@ -1683,13 +1767,18 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
             process = app[AGENTS].get(chat["target"])
             if process is None:
                 raise AgentError(f"the agent {chat['target']!r} is no longer in .env")
-            session_id, session, lost = await process.open(chat["cwd"], chat["session_id"])
+            if moved:
+                await process.forget(chat["session_id"])  # what it remembers misses the other server's messages
+            session_id, session, lost = await process.open(chat["cwd"], chat["session_id"],
+                                                            HANDOVER if moved and store.runs(chat["server"]) else 0)
             if session_id != chat["session_id"]:
                 store.update_chat(chat["id"], touch=False, session_id=session_id)
                 chat["session_id"] = session_id
             session.chat_id = chat["id"]
             if store.tasks(chat["id"]):
                 store.clear_tasks(chat["id"])  # those that ended belong to the messages before this one
+                if moved:
+                    store.lose_tasks(chat_id=chat["id"])  # they ended with the other server's session
                 turn.emit("tasks", tasks=_tasks(store, chat["id"]))
             if lost:
                 turn.emit("notice", text=f"{process.spec.name} restarted and does not remember the earlier messages.")
@@ -1745,6 +1834,8 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
             turn.cancelled or "error" in meta or meta.get("stop_reason") == "cancelled"))
         if app[QUEUES].get(chat["id"]):
             turn.emit("queue", queued=list(app[QUEUES][chat["id"]]))
+        if not following:
+            store.release(chat["id"])
         turn.finish(following)
         if not chat["id"].startswith("t") and not turn.restarted:
             asks = (store.get_chat(chat["id"]) or {}).get("asks")

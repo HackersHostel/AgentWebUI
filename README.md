@@ -268,6 +268,12 @@ install script, and the `data` volume (`/data` inside the container) with Docker
 | `files/` | The attachments and uploads themselves, and the images and files agents send into a chat. |
 | `secret.key` | Signs the sign-in cookie (with `PASSWORD`). Losing it, or changing `PASSWORD`, signs every browser out. |
 | `backups/` | Copies made by `agentwebui backup`. |
+| `servers/` | An empty file for each running server, so that several can share the folder. Nothing to back up. |
+
+Several servers on one computer can share a `DATA_DIR`, for example one per dev container with the same home folder.
+They show the same chats, and one of them at a time answers in a chat. When a chat goes on in another server, the
+background tasks its agent left running end. The folder must be on a local disk: SQLite doesn't lock reliably on a
+network drive.
 
 Temporary chats are never written here, and files an agent writes in its folder stay in that folder.
 

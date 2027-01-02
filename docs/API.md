@@ -80,7 +80,7 @@ an empty `providers` array and an `error` message.
 
 | Route | What it does |
 |---|---|
-| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting` and `queued` (the messages waiting for its reply to end) |
+| `GET /api/chats` | Every saved chat, pinned first, then the most recently changed, with `running`, `waiting`, `queued` (the messages waiting for its reply to end), `elsewhere` (another server on the same `DATA_DIR` is answering in it; `queued` is empty then) and `moved` (another server gave its last reply) |
 | `POST /api/chats` | Create one: `{"target": "model:<provider>/<model>"` or `"agent:<id>", "cwd", "config", "project_id", "title", "temporary"}`. `201` |
 | `GET /api/chats/{id}` | The chat and the thread on screen (`messages`); for an agent chat, also the agent's state. With `?limit=<n>`, only the newest messages; `earlier` says how many came before them. With `&from=<message id>`, at least from that message on |
 | `GET /api/chats/{id}/messages?before=<message id>&limit=<n>` | The messages before that one: `{"messages", "earlier"}`. All of them without `limit` |
@@ -113,7 +113,7 @@ A reply with such a question has `asks` in its `meta`, also after it was answere
 | `POST /api/chats/{id}/mode` | Switch an agent chat's mode: `{"mode": "<mode id>"}` |
 | `POST /api/chats/{id}/config` | Change an agent option: `{"id": "<option id>", "value": "<choice>"` or `true`/`false}`. `409` while a reply runs, `422` for an unknown option or choice, `403` for the model with `LOCK_MODEL` |
 
-A chat runs one reply at a time; sending while one runs gives `409`. The reply carries on when the request that
+A chat runs one reply at a time, also across servers that share a `DATA_DIR`; sending while one runs gives `409`. The reply carries on when the request that
 started it closes, so a script can send, disconnect, and pick it up again from `/events`.
 
 ### Files
