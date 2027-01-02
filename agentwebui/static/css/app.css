@@ -56,8 +56,14 @@
 .crumbs { container-type: inline-size; }
 @container (max-width: 480px) { .tag-pills .tag { padding: 0 6px; flex: none; } .tag-pills .tag .t { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); } }
 .tag-pills { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.tag-filter { display: flex; align-items: flex-start; gap: 6px; padding: 12px 2px 0 10px; }
+.tag-filter > div { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.tag-filter .btn { height: 22px; padding: 0 6px; }
+button.tag { border: 0; font-family: inherit; cursor: pointer; }
+button.tag:hover { color: var(--tx); background: color-mix(in srgb, var(--c) 24%, transparent); }
 .tag-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tag-list { max-height: 264px; overflow-y: auto; }
+.tag-list .mi[disabled] { opacity: .5; cursor: default; }
 .tag-list .cb { width: 16px; height: 16px; border-radius: 4px; }
 .tag-list .cb .i { color: var(--on-ac); }
 .mi.tag-back { font-weight: 600; }

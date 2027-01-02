@@ -223,3 +223,83 @@ async def test_a_project_s_tags_are_set_in_its_dialog(page):
     await page.click("text=Back to chats")
     await page.wait_for_selector("[aria-label='Tags: Site']")
     assert await page.locator(".side .row-wrap .tag-mark").count() == 1
+
+
+async def _shown(page) -> list[str]:
+    return sorted(await page.locator(".side .row-wrap a .t").all_inner_texts())
+
+
+async def _waits_for(page, titles: list[str]) -> None:
+    for _ in range(100):
+        if await _shown(page) == titles:
+            return
+        await page.wait_for_timeout(50)
+    raise AssertionError(await _shown(page))
+
+
+async def test_the_sidebar_filters_by_tags(page):
+    assert await page.locator(".side .nav >> text=Tags").count() == 0  # nothing to filter by yet
+    tags = {name: (await _api(page, "tags", name=name))["id"] for name in ("Work", "Urgent", "Unused")}
+    project = (await _api(page, "projects", name="Website"))["id"]
+    for title, names, fields in (("Both", ("Work", "Urgent"), {"project_id": project}), ("One", ("Work",), {}), ("None", (), {}),
+                                 ("Old", ("Work",), {"archived": True})):
+        chat = await _api(page, "chats", target="agent:echo", title=title, tags=[tags[n] for n in names])
+        await page.request.patch(f"{page.url.split('#')[0]}api/chats/{chat['id']}", data=fields)
+    await page.reload()
+    await _waits_for(page, ["None", "One"])
+    await page.click(".side .nav >> text=Tags")
+    assert await page.locator(f"{ITEM} >> text=Unused").is_disabled()
+    await page.click(f"{ITEM} >> text=Work")
+    await _waits_for(page, ["Both", "One"])  # also the one inside a project, which has no list of its own now
+    assert await page.locator(".side >> text=Website").count() == 0
+    assert await page.locator(f"{ITEM}:has-text('Urgent') .k").inner_text() == "1"
+    await page.click(f"{ITEM} >> text=Urgent")
+    await _waits_for(page, ["Both"])
+    await page.keyboard.press("Escape")
+    await page.click("[aria-label='Stop filtering by Urgent']")
+    await page.click(".side >> text=Archived")
+    await _waits_for(page, ["Old"])
+    await page.click(".side >> text=Done")
+    await page.click("[aria-label='Stop filtering by Work']")
+    await _waits_for(page, ["None", "One"])
+    await page.click(".side .nav >> text=Tags")
+    await page.click(f"{ITEM} >> text=Work")
+    await page.reload()  # clears it
+    await _waits_for(page, ["None", "One"])
+
+
+async def test_a_new_chat_gets_the_tags_of_the_filter(page):
+    await _api(page, "chats", target="agent:echo", title="Old", tags=[(await _api(page, "tags", name="Work"))["id"]])
+    await page.reload()
+    await page.click(".side .nav >> text=Tags")
+    await page.click(f"{ITEM} >> text=Work")
+    await page.keyboard.press("Escape")
+    await page.click("text=New chat >> nth=0")
+    await page.wait_for_selector("[aria-label='Tags: Work']")
+    chat = await _start(page)
+    await _saved(page, chat, ["Work"])
+    assert len(await _shown(page)) == 2
+    await page.request.delete(f"{page.url.split('#')[0]}api/tags/{(await _tag_ids(page))['Work']}")
+    await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    await page.wait_for_selector(".tag-filter", state="detached")  # a deleted tag filters nothing
+    assert len(await _shown(page)) == 2
+
+
+async def _tag_ids(page) -> dict[str, str]:
+    return {t["name"]: t["id"] for t in await (await page.request.get(f"{page.url.split('#')[0]}api/tags")).json()}
+
+
+async def test_a_chat_that_waits_for_you_shows_whatever_the_filter(page):
+    asking = await new_chat(page, "full")
+    await _api(page, "chats", target="agent:echo", title="Tagged", tags=[(await _api(page, "tags", name="Work"))["id"]])
+    await page.reload()
+    await show(page, asking)
+    await page.click(".side .nav >> text=Tags")
+    await page.click(f"{ITEM} >> text=Work")
+    await page.keyboard.press("Escape")
+    await _waits_for(page, ["Tagged"])
+    await page.fill("#composer", "write it")
+    await page.press("#composer", "Enter")
+    await page.wait_for_selector(".side .row-wrap .flag.wait")
+    await page.click(".perm button:has-text('Allow once')")
+    await _waits_for(page, ["Tagged"])
