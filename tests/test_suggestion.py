@@ -41,6 +41,7 @@ async def test_sending_a_message_drops_the_last_suggestion(settings_for, client_
     client = await client_for(on(settings_for()))
     chat = await start(client)
     await client.get(f"{chat}/suggestion")
+    monkeypatch.setattr(Session, "suggest", lambda self, raw: None)  # the next one comes too late to matter here
     await events(await client.post(f"{chat}/messages", json={"text": "something else"}))
     assert (await (await client.get(chat)).json())["agent"]["suggestion"] == ""
 

@@ -52,6 +52,8 @@ change settings or behavior, and its entry says how.
 - `AGENT_<ID>_SUGGESTIONS=true` shows the next message an agent suggests in the empty message box after its reply (Claude
   Code can do this). Tab, → or **Use suggestion** puts it in the box; nothing is sent until you send it. Off by default,
   because the agent makes an extra model request after most replies.
+- Several servers can share one `DATA_DIR` on the same computer. A chat that one of them is answering in is locked in
+  the others, and an agent reads a chat again when another server has continued it.
 - Docs for which models count as local: the engines that are recognised, how an address is classed,
   `PROVIDER_<ID>_LOCAL` both ways for engines it doesn't recognise, and how to read the reason the picker gives.
 - The tab's icon shows the same **!** or **?** as the sidebar while any chat waits for you, so you see it from another tab.
