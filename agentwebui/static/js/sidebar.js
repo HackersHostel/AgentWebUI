@@ -100,7 +100,7 @@ function ChatRow({ chat, on, live, go }) {
   const [draft, setDraft] = useState(''); // kept here, so a redraw or a new title doesn't replace what you type
   const input = useRef(null);
   useEffect(() => { if (renaming) { input.current?.focus(); input.current?.select(); } }, [renaming]);
-  const running = chat.running || live?.running;
+  const running = chat.running || chat.elsewhere || live?.running;
   const waiting = chat.waiting || live?.waiting;
   const unread = chat.unread && !running;
   const finish = async (save) => {

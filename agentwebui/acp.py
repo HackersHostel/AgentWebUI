@@ -342,6 +342,7 @@ class AgentProcess:
     def __init__(self, spec: Agent) -> None:
         self.spec = spec
         self.proc: asyncio.subprocess.Process | None = None
+        self.outdated = False  # another process went on with a session this one had open
         self.rpc: Rpc | None = None
         self.capabilities: dict[str, Any] = {}
         self.steers = False  # takes a message into a running reply
@@ -365,7 +366,7 @@ class AgentProcess:
 
     @property
     def busy(self) -> bool:
-        return bool(self.branches) or any(session.turn is not None for session in self.sessions.values())
+        return bool(self.branches) or any(session.turn is not None or session.loading for session in self.sessions.values())
 
     async def start(self) -> None:
         async with self.lock:
@@ -388,6 +389,7 @@ class AgentProcess:
             self.rpc.on_notification = self._notification
             self.rpc.on_close = self._closed
             self.sessions.clear()
+            self.outdated = False
             if self.quota is not None:
                 self.quota_stale = True
             try:
@@ -455,8 +457,9 @@ class AgentProcess:
                 await proc.wait()
         self.sessions.clear()
 
-    async def open(self, cwd: str, session_id: str = "") -> tuple[str, Session, bool]:
-        """The chat's session: still open, reloaded, or new. The flag is True when earlier context was lost."""
+    async def open(self, cwd: str, session_id: str = "", wait: int = 0) -> tuple[str, Session, bool]:
+        """The chat's session: still open, reloaded, or new. The flag is True when earlier context was lost.
+        wait: seconds to go on trying a load the agent refuses, for another process to let go of the session."""
         await self.start()
         assert self.rpc
         self.last_used = time.monotonic()
@@ -474,10 +477,14 @@ class AgentProcess:
                 session.fresh = False
                 self._cache(session)
                 return session_id, session, False
-            except (RpcError, TimeoutError):
+            except (RpcError, TimeoutError) as exc:
                 self.sessions.pop(session_id, None)
+                again = wait > 0 and isinstance(exc, RpcError)
             finally:
                 session.loading = False
+            if again:
+                await asyncio.sleep(1)
+                return await self.open(cwd, session_id, wait - 1)
         try:
             result = await self.rpc.request("session/new", params)
         except (RpcError, TimeoutError) as exc:
@@ -500,6 +507,24 @@ class AgentProcess:
                 pass  # the agent keeps its own default
         self._cache(session)
         return new_id, session, bool(session_id)
+
+    async def forget(self, session_id: str) -> None:
+        """Let go of a session that another process has continued, so the next open() loads it with what was added."""
+        if self.sessions.pop(session_id, None) is None or self.rpc is None:
+            return
+        if "close" in (self.capabilities.get("sessionCapabilities") or {}):
+            try:
+                await self.rpc.request("session/close", {"sessionId": session_id}, timeout=15)
+            except (RpcError, TimeoutError) as exc:
+                log.debug("session/close in %s failed: %s", self.spec.id, exc)
+        else:
+            self.outdated = True  # without session/close only a new process reads the session again
+            await self.renew()
+
+    async def renew(self) -> None:
+        """Stop a process that remembers an old version of a session, as soon as nothing goes on in it."""
+        if self.running and self.outdated and not self.busy and not self.has_tasks:
+            await self.stop()
 
     def _cache(self, session: Session) -> None:
         if session.config is not None and self.on_options:
@@ -617,23 +642,26 @@ class AgentProcess:
         session = self.sessions.get(session_id)
         return bool(session.read_only_mode()) if session else None
 
-    async def ask_aside(self, session_id: str, question: str) -> str:
+    async def ask_aside(self, session_id: str, question: str, cwd: str, choices: dict[str, Any]) -> str:
         """Ask a branch of the conversation, so the chat itself never sees the question. The branch is read-only, gets
-        no permissions, is stopped when it starts a tool, and is deleted after the answer."""
+        no permissions, is stopped when it starts a tool, and is deleted after the answer. The session can be open in
+        another process instead of this one; the chat's stored `choices` say which model it uses then."""
         assert self.rpc
-        session, branch = self.sessions[session_id], ""
+        branch = ""
+        if session := self.sessions.get(session_id):
+            choices = {o["id"]: o["currentValue"] for o in session.config or []}
         aside: dict[str, Any] = {"text": "", "tool": False}
         try:
-            result = await self.rpc.request("session/fork", {"sessionId": session_id, "cwd": session.cwd, "mcpServers": []})
+            result = await self.rpc.request("session/fork", {"sessionId": session_id, "cwd": cwd, "mcpServers": []})
             branch = str((result or {}).get("sessionId") or "")
             if not branch:
                 raise AgentError(f"{self.spec.name} did not return a session")
             self.early.pop(branch, None)
             self.branches[branch] = aside
-            copy = Session(session.cwd, self.spec.models)
+            copy = Session(cwd, self.spec.models)
             copy.set_modes(result.get("modes"))
             copy.set_options(result)
-            await self._same_model(session, branch, copy)
+            await self._same_model(choices, branch, copy)
             await self._read_only(branch, copy)
             await self.rpc.request("session/prompt", {"sessionId": branch, "prompt": [
                 {"type": "text", "text": ASIDE_NOTE}, {"type": "text", "text": question}]}, timeout=ASIDE_WAIT)
@@ -667,13 +695,12 @@ class AgentProcess:
         if now != mode or self.branches[branch].get("mode", mode) != mode:
             raise AgentError(f"{self.spec.name} did not take its read-only mode for the side question")
 
-    async def _same_model(self, session: Session, branch: str, copy: Session) -> None:
+    async def _same_model(self, choices: dict[str, Any], branch: str, copy: Session) -> None:
         """A branch can start with the agent's default model instead of the chat's."""
-        for option in session.config or []:
-            mine = copy.option(option["id"])
-            if option.get("category") != "model" or mine is None or mine["currentValue"] == option["currentValue"]:
+        for option in list(copy.config or []):
+            value = choices.get(option["id"])
+            if option.get("category") != "model" or value in (None, option["currentValue"]):
                 continue
-            value = option["currentValue"]
             try:
                 if copy.legacy_model:
                     await self.rpc.request("session/set_model", {"sessionId": branch, "modelId": value})  # type: ignore[union-attr]
