@@ -113,12 +113,13 @@ COLUMNS = {
               ("asks", "INTEGER NOT NULL DEFAULT 0"),
               ("unread", "INTEGER NOT NULL DEFAULT 0"),
               ("queue", "TEXT NOT NULL DEFAULT '[]'"),
+              ("suggestion", "TEXT NOT NULL DEFAULT ''"),  # the next message its agent suggests
               ("answering", "TEXT NOT NULL DEFAULT ''"),  # the server whose reply is running
               ("server", "TEXT NOT NULL DEFAULT ''")],  # the server that replied last, or has its agent session open since
     "messages": [("parent", "INTEGER NOT NULL DEFAULT 0")],
 }
 CHAT_FIELDS = ("title", "session_id", "target", "config", "pinned", "archived", "project_id", "leaf", "asks",
-               "unread", "queue", "server")
+               "unread", "queue", "server", "suggestion")
 TAG_COLORS = ("blue", "green", "orange", "purple", "red", "teal", "yellow", "pink", "gray")  # --tag-* in tokens.css
 
 
@@ -325,6 +326,11 @@ class Store:
             return False
         (self.servers / server).unlink(missing_ok=True)
         return False
+
+    def suggestion(self, chat_id: str) -> str:
+        """The next message its agent suggested, until a reply starts."""
+        row = self.db.execute("SELECT suggestion FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        return row["suggestion"] if row else ""
 
     # --- messages ---
     def _all(self, chat_id: str) -> list[dict[str, Any]]:
@@ -562,6 +568,7 @@ class Store:
 def _chat(row: sqlite3.Row) -> dict[str, Any]:
     chat = dict(row)
     chat.pop("replying", None)  # only for a restart: the server knows what is running
+    chat.pop("suggestion", None)
     if "config" in chat:
         chat["config"] = json.loads(chat["config"] or "{}")
     if "queue" in chat:

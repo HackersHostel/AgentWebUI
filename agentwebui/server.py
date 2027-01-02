@@ -93,6 +93,7 @@ def create_app(settings: Settings) -> web.Application:
         process.on_own_turn = functools.partial(_own_turn, app)
         process.on_quota = app[STORE].set_agent_quota
         process.on_title = functools.partial(_agent_title, app)
+        process.on_suggestion = functools.partial(_agent_suggestion, app)
         process.quota = app[STORE].agent_quota(process.spec.id)
         process.quota_stale = process.quota is not None
     for agent in settings.agents:
@@ -774,6 +775,8 @@ async def get_chat(request: web.Request) -> web.Response:
         state = process.state(chat["session_id"]) if process else None
         if state is not None and state["config"] is None:
             state["config"] = _overlay(request.app[STORE].agent_options(chat["target"]), chat["config"])
+        if state is not None:
+            state["suggestion"] = _suggestion(request.app, chat)
         body["agent"] = state
     return web.json_response(body)
 
@@ -781,7 +784,16 @@ async def get_chat(request: web.Request) -> web.Response:
 async def chat_suggestion(request: web.Request) -> web.Response:
     chat = _chat_or_404(request)
     process = request.app[AGENTS].get(chat["target"]) if chat["kind"] == "agent" else None
-    return web.json_response({"suggestion": await process.suggestion(chat["session_id"]) if process else ""})
+    if process:
+        await process.wait_for_suggestion(chat["session_id"])
+    return web.json_response({"suggestion": _suggestion(request.app, chat)})
+
+
+def _suggestion(app: web.Application, chat: dict[str, Any]) -> str:
+    agent = app[SETTINGS].agent(chat["target"]) if chat["kind"] == "agent" else None
+    if agent is None or not agent.suggestions or chat["id"] in app[TURNS]:
+        return ""
+    return _store(app, chat["id"]).suggestion(chat["id"])
 
 
 async def update_chat(request: web.Request) -> web.Response:
@@ -894,6 +906,14 @@ def _agent_title(app: web.Application, agent: str, session_id: str, title: str) 
             store.update_chat(chat["id"], touch=False, title=title)
             if turn := app[TURNS].get(chat["id"]):
                 turn.emit("title", title=title)
+
+
+def _agent_suggestion(app: web.Application, agent: str, session_id: str, text: str) -> None:
+    """Saved with the chat, so it is still there when the agent has stopped or the server restarted."""
+    for store in (app[STORE], app[TEMP]):
+        for chat in store.session_chats(agent, session_id):
+            if chat["server"] == store.server:  # no other server has gone on with the chat since
+                store.update_chat(chat["id"], touch=False, suggestion=text)
 
 
 def _attachments(app: web.Application, raw: Any) -> list[dict[str, Any]]:
@@ -1095,7 +1115,8 @@ def _start(app: web.Application, chat: dict[str, Any], message: dict[str, Any], 
         turn.emit("user", message=user)
     if not chat["id"].startswith("t"):
         turn.on_ask = lambda: _notify(app, chat, "waiting")
-    _store(app, chat["id"]).update_chat(chat["id"], touch=False, asks=0)  # any new message answers the last question
+    # Any new message answers the last question, and the suggestion was for the reply before.
+    _store(app, chat["id"]).update_chat(chat["id"], touch=False, asks=0, suggestion="")
     app[TURNS][chat["id"]] = turn
     turn.task = asyncio.create_task(_run(app, chat, message, turn))
     return turn

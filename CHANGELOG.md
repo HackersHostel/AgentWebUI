@@ -50,8 +50,9 @@ change settings or behavior, and its entry says how.
   that report such tasks, such as Claude Code and Codex. `AGENT_<ID>_OUTPUT` reads the output of an agent on another
   computer.
 - `AGENT_<ID>_SUGGESTIONS=true` shows the next message an agent suggests in the empty message box after its reply (Claude
-  Code can do this). Tab, → or **Use suggestion** puts it in the box; nothing is sent until you send it. Off by default,
-  because the agent makes an extra model request after most replies.
+  Code can do this). Tab, → or **Use suggestion** puts it in the box; nothing is sent until you send it. It stays until
+  the next reply, also after a reload or a restart. Off by default, because the agent makes an extra model request after
+  most replies.
 - Several servers can share one `DATA_DIR` on the same computer. A chat that one of them is answering in is locked in
   the others, and an agent reads a chat again when another server has continued it.
 - Docs for which models count as local: the engines that are recognised, how an address is classed,

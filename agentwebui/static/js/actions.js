@@ -216,6 +216,7 @@ export async function openChat(id) {
       store.set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, unread: false } : c)) }));
     }
     store.set({ chat });
+    if (chat.agent?.suggesting) loadSuggestion(id); // the reply ended just before the page was loaded
     if (chat.elsewhere) lookAgain();
     if (chat.running && !store.get().live[id]?.following) {
       setLive(id, { running: true, parts: [], following: true });

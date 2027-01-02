@@ -4,7 +4,7 @@ FAKE_CONFIG: "options" (configOptions: a model, an effort that depends on the mo
 `models` shape), unset (neither). Every method it receives is appended to $FAKE_LOG when set, and the kinds of
 blocks in each prompt as a `blocks:` line.
 FAKE_SUGGEST: in "echo", the next message to suggest a moment after each reply, to a client that takes suggestions
-("always": to any client)."""
+("always": to any client). FAKE_SUGGEST_AFTER: how many seconds later, in place of 0.2."""
 from __future__ import annotations
 
 import fcntl
@@ -261,7 +261,7 @@ def main() -> None:
                                "content": {"type": "text", "text": f"You said: {said}{model}"}})
                 send({"jsonrpc": "2.0", "id": number, "result": {"stopReason": "end_turn"}})
                 if SUGGEST and (suggest or SUGGEST == "always"):
-                    time.sleep(0.2)
+                    time.sleep(float(os.environ.get("FAKE_SUGGEST_AFTER", "0.2")))
                     note(session, {"sessionUpdate": "prompt_suggestions_update", "suggestions": [
                         {"prompt": [{"type": "text", "text": SUGGEST}]}]})
             elif MODE == "media":

@@ -169,8 +169,9 @@ class Session:
         self.config: list[dict[str, Any]] | None = None  # the agent's configOptions, as received
         self.legacy_model = False  # options came from the older `models` shape: switch with session/set_model
         self.commands: list[dict[str, Any]] = []
-        self.suggestion = ""  # the next message the agent suggests, until one is sent
+        self.suggestion = ""  # the next message the agent suggests, until a reply starts
         self.suggested = asyncio.Event()
+        self.replied = -math.inf  # when the last reply ended
 
     def suggest(self, raw: Any) -> None:
         """Keep the first suggestion that is plain text. An empty list withdraws the last one."""
@@ -358,6 +359,7 @@ class AgentProcess:
         self.on_options: Callable[[str, list[dict[str, Any]]], None] | None = None  # the server caches them
         self.on_quota: Callable[[str, dict[str, Any]], None] | None = None  # the server keeps the last snapshot
         self.on_title: Callable[[str, str, str], None] | None = None  # (agent id, session id, title)
+        self.on_suggestion: Callable[[str, str, str], None] | None = None  # (agent id, session id, next message)
         self.early: dict[str, list[dict[str, Any]]] = {}  # updates that came before session/new answered
 
     @property
@@ -552,7 +554,7 @@ class AgentProcess:
             raise AgentError(self._why(exc)) from None
         finally:
             session.turn = None
-            self.last_used = time.monotonic()
+            self.last_used = session.replied = time.monotonic()
             if session.late:  # once this reply is saved
                 asyncio.get_running_loop().call_soon(self._late_turn, session)
 
@@ -726,19 +728,23 @@ class AgentProcess:
                 "modes": session.modes if session else None,
                 "config": session.config if session else None,
                 "commands": session.commands if session else [],
-                "suggestion": session.suggestion if session else "",
+                "suggesting": self._suggesting(session_id) > 0,
                 "quota": self.quota, "quotaStale": self.quota_stale}
 
-    async def suggestion(self, session_id: str) -> str:
-        """The next message the agent suggests. It can come a moment after the reply, so this waits for it."""
+    def _suggesting(self, session_id: str) -> float:
+        """For how many more seconds the agent can still suggest a message after its last reply."""
         session = self.sessions.get(session_id) if self.running else None
-        if session is None or session.turn or not self.spec.suggestions:
-            return ""
-        try:
-            await asyncio.wait_for(session.suggested.wait(), SUGGESTION_WAIT)
-        except TimeoutError:
-            return ""
-        return "" if session.turn else session.suggestion
+        if session is None or session.turn or session.suggested.is_set() or not self.spec.suggestions:
+            return 0
+        return max(session.replied + SUGGESTION_WAIT - time.monotonic(), 0)
+
+    async def wait_for_suggestion(self, session_id: str) -> None:
+        """A suggestion can come a moment after the reply."""
+        if wait := self._suggesting(session_id):
+            try:
+                await asyncio.wait_for(self.sessions[session_id].suggested.wait(), wait)
+            except TimeoutError:
+                pass
 
     def _why(self, exc: Exception) -> str:
         if isinstance(exc, TimeoutError):
@@ -800,6 +806,8 @@ class AgentProcess:
                 session.turn.emit("config", config=session.config, modes=session.modes)
         elif kind == "prompt_suggestions_update" and self.spec.suggestions:
             session.suggest(update.get("suggestions"))
+            if self.on_suggestion:
+                self.on_suggestion(self.spec.id, str(params.get("sessionId")), session.suggestion)
         elif kind == "available_commands_update":
             session.commands = [{"name": str(c.get("name")), "description": str(c.get("description") or ""),
                                  "hint": str((c.get("input") or {}).get("hint") or "")
@@ -858,10 +866,12 @@ class AgentProcess:
         turn = self.on_own_turn(session.chat_id, why) if self.on_own_turn and session.chat_id else None
         if turn is not None:
             session.turn, session.own = turn, task_id
+            session.suggestion = ""
+            session.suggested.clear()
 
     def _end_own_turn(self, session: Session, reason: str = "", error: str = "") -> None:
         turn, session.turn, session.own = session.turn, None, ""
-        self.last_used = time.monotonic()
+        self.last_used = session.replied = time.monotonic()
         if turn and turn.own and not turn.own.done():
             if error:
                 turn.own.set_exception(AgentError(error))
