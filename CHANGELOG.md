@@ -83,6 +83,8 @@ change settings or behavior, and its entry says how.
 
 ### Fixed
 
+- A question with choices stays open when something follows it in the reply, such as the files the agent changed. Before,
+  it looked answered, while the sidebar still showed the **?**.
 - Menus open at their button at every text size. Before, they were off to the side unless the size was Default.
 - The model picker's buttons stay in view when an agent lists many models. Before, they were cut off.
 - The hidden “skip to content” link no longer casts its shadow into the top left corner of the page.

@@ -1744,6 +1744,13 @@ def _asks(text: str) -> bool:
     return False
 
 
+def _asks_in(parts: list[dict[str, Any]]) -> bool:
+    """Whether a reply ends with a question open: one that no message answered while the agent worked. Other parts can
+    follow it, such as the files the agent changed."""
+    sent = max((i for i, part in enumerate(parts) if part["type"] == "user"), default=-1)
+    return any(_asks(part["text"]) for part in parts[sent + 1:] if part["type"] == "text")
+
+
 async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, Any], turn: Turn) -> None:
     store, meta = _store(app, chat["id"]), {}
     chat = store.get_chat(chat["id"]) or chat  # the model may have changed since the request was read
@@ -1836,10 +1843,11 @@ async def _run(app: web.Application, chat: dict[str, Any], message: dict[str, An
         if turn.restarted:
             meta["restarted"] = True
         meta["seconds"] = turn.seconds
-        if _asks(turn.text):
+        asks = _asks_in(turn.parts)
+        if asks:
             meta["asks"] = True
         reply = store.add_message(chat["id"], "assistant", turn.text, turn.parts, meta, parent=message["id"])
-        store.update_chat(chat["id"], touch=False, asks=int(_asks(turn.text)))
+        store.update_chat(chat["id"], touch=False, asks=int(asks))
         if turn.restarted or not turn.cancelled:  # who stopped it was looking at it
             store.update_chat(chat["id"], touch=False, unread=1)
         app[TURNS].pop(chat["id"], None)

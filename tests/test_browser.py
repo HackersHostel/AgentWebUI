@@ -12,7 +12,7 @@ from aiohttp import web
 
 from agentwebui.acp import AgentError, AgentProcess
 from agentwebui.config import Agent
-from agentwebui.server import create_app
+from agentwebui.server import STORE, create_app
 
 from .conftest import FAKE_AGENT
 
@@ -434,3 +434,28 @@ async def test_a_new_chat_runs_with_the_model_its_bar_shows(page):
     await page.wait_for_selector(".home >> text=Sonnet")
     await say(page, "which one")
     await page.wait_for_selector(".msg-ai >> text=which one [sonnet]")
+
+
+async def test_a_question_can_be_answered_when_files_are_listed_after_it(settings_for, aiohttp_server, tmp_path):
+    agent = Agent("echo", "Echo", ("env", "FAKE_MODE=echo", sys.executable, FAKE_AGENT), str(tmp_path))
+    app = create_app(replace(settings_for(), agents=(agent,)))
+    store = app[STORE]
+    ids = []
+    for after in ([{"type": "outputs", "id": "outputs", "paths": ["notes.md"]}],
+                  [{"type": "user", "id": "u", "text": "A", "files": []}, {"type": "text", "text": "Thanks."}]):
+        ids.append(store.create_chat("agent", "echo", str(tmp_path))["id"])
+        store.add_message(ids[-1], "user", "hi")
+        store.add_message(ids[-1], "assistant", PICK, [{"type": "text", "text": PICK}, *after])
+    server = await aiohttp_server(app)
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch()
+        page = await browser.new_page()
+        page.set_default_timeout(10_000)
+        await page.goto(str(server.make_url(f"/#/c/{ids[1]}")))  # answered while the agent worked
+        await page.wait_for_selector(".msg-ai >> text=Thanks.")
+        assert await page.locator(".ask").count() == 0
+        await show(page, ids[0])
+        await page.click(".ask-opt >> text=B")
+        await page.wait_for_selector(".msg-ai >> text=You said: B")
+        assert await page.locator(".ask").count() == 0
+        await browser.close()

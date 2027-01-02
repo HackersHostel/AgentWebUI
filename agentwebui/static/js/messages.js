@@ -110,6 +110,7 @@ export function Reply({ chat, message, live, last }) {
   const cutOff = !live && meta.finish === 'length';
   const isAgent = chat.kind === 'agent';
   const waitingCount = parts.filter((p) => p.type === 'permission' && p.state === 'waiting').length;
+  const sent = parts.reduce((n, p, i) => (p.type === 'user' ? i : n), -1); // it answered the questions before it
   let seenWaiting = 0;
   return html`<div class=${cx('msg-ai', isAgent && 'agent')}>
     <${Avatar} chat=${chat} />
@@ -118,7 +119,7 @@ export function Reply({ chat, message, live, last }) {
       ${groupSteps(parts).map((item) => {
         const render = ({ part, i }) => {
           const first = part.type === 'permission' && part.state === 'waiting' && seenWaiting++ === 0;
-          return html`<${Part} key=${`${part.type}-${part.id || i}`} part=${part} chat=${chat} live=${running} last=${last && !live}
+          return html`<${Part} key=${`${part.type}-${part.id || i}`} part=${part} chat=${chat} live=${running} asking=${last && !live && i > sent}
             lastPart=${i === parts.length - 1} more=${first ? waitingCount - 1 : 0} />`;
         };
         return item.steps ? html`<${Steps} key=${`steps-${item.steps[0].i}`} steps=${item.steps} render=${render} />` : render(item);
@@ -160,9 +161,9 @@ function Steps({ steps, render }) {
   </div>`;
 }
 
-function Part({ part, chat, live, last, lastPart, more }) {
+function Part({ part, chat, live, asking, lastPart, more }) {
   switch (part.type) {
-    case 'text': return html`<${Markdown} text=${part.text} streaming=${live && lastPart} chat=${chat} open=${last && lastPart} />`;
+    case 'text': return html`<${Markdown} text=${part.text} streaming=${live && lastPart} chat=${chat} open=${asking} />`;
     case 'thought': return html`<${Reasoning} part=${part} live=${live && lastPart} />`;
     case 'plan': return html`<${Plan} part=${part} />`;
     case 'user': return html`<div class="msg-user"><${Attachments} files=${part.files} />${part.text && html`<div class="bubble">${part.text}</div>`}

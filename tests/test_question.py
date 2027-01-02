@@ -6,7 +6,7 @@ import asyncio
 import pytest
 from aiohttp import web
 
-from agentwebui.server import _asks
+from agentwebui.server import _asks, _asks_in
 
 from .conftest import events
 
@@ -19,6 +19,16 @@ PICK = 'Which one?\n```choices\n{"question": "Which one?", "options": ["A", "B"]
     ('````\n```choices\n{"question": "An example"}\n```\n````', False)])
 def test_what_counts_as_a_question(text, asks):
     assert _asks(text) is asks
+
+
+def test_a_question_counts_wherever_it_is_shown_until_a_message_answers_it():
+    text = lambda t: {"type": "text", "text": t}  # noqa: E731
+    tool, files, user = {"type": "tool", "title": "x"}, {"type": "outputs", "paths": ["a"]}, {"type": "user", "text": "A"}
+    assert _asks_in([text(PICK), tool, files])
+    assert _asks_in([text("Done."), tool, text(PICK.partition("\n")[2])])  # the block starts a new text
+    assert not _asks_in([text(PICK), user, text("Done.")])  # sent while the agent worked
+    assert _asks_in([user, text(PICK)])
+    assert not _asks_in([])
 
 
 async def test_a_chat_asks_until_it_is_answered_or_cleared(settings_for, client_for, monkeypatch):
