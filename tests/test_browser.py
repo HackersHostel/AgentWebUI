@@ -277,6 +277,28 @@ async def test_continuing_a_chat_with_another_agent(page):
     assert chat not in page.url
 
 
+async def test_a_code_block_starts_a_new_chat_with_another_agent(page):
+    async def start(block: str):
+        await page.click(f".codeblock:has-text('{block}') >> [aria-label='Start a new chat with this']")
+        await page.click(".picker .row >> text=Slow")
+        await page.wait_for_selector(".home #composer")
+
+    chat = await new_chat(page, "echo")
+    await show(page, chat)
+    await say(page, 'Send this:\n\n```text\nReview login.py.\nRun the tests.\n```\n\n'
+                    '```file name="plan.md"\n~~~\nThen deploy.\n~~~\n```')
+    await page.wait_for_selector(".msg-actions")
+    await start("Review login.py.")
+    assert await page.input_value("#composer") == "Review login.py.\nRun the tests."
+    assert "Slow" in await page.inner_text(".ab")
+    # Nothing was sent, and text that was there already stays. A file opened on the page has the button too.
+    assert len(await (await page.request.get(f"{page.url.split('#')[0]}api/chats")).json()) == 1
+    await show(page, chat)
+    await page.click(".filecard >> text=Open")
+    await start("Then deploy.")
+    assert await page.input_value("#composer") == "Review login.py.\nRun the tests.\n\nThen deploy."
+
+
 async def test_a_reply_shows_and_is_there_after_switching_chats(page):
     first, second = await new_chat(page, "echo"), await new_chat(page, "echo")
     await show(page, first)

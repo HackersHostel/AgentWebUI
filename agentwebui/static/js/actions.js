@@ -665,6 +665,15 @@ export function continueWith(chat) {
   } });
 }
 
+// A new chat with the agent or model you pick, and this text in the message box. It isn’t sent: you read it first.
+export function startWith(text, chat) {
+  openPicker({ value: chatTarget(chat), onPick: (target) => {
+    const { draftText } = store.get();
+    store.set({ draftText: draftText?.trim() ? `${draftText.trimEnd()}\n\n${text}` : text });
+    newChat(target);
+  } });
+}
+
 export async function cloneChat(id) {
   try {
     const copy = await api(`/api/chats/${id}/clone`, { method: 'POST' });
