@@ -1,9 +1,10 @@
-// Projects (Project board): a folder on the server, a default agent or model, and standing
-// instructions. Chats are grouped under their project in the sidebar.
+// Projects (Project board): a folder on the server, a default agent or model, standing instructions, and the
+// tags new chats start with. Chats are grouped under their project in the sidebar.
 import { html, useState, store, useStore, cx, basename } from './lib.js';
 import { Icon } from './icons.js';
-import { Dialog, confirm } from './ui.js';
-import { saveProject, deleteProject, moveToProject, targets, newChat } from './actions.js';
+import { Dialog, confirm, useToggle } from './ui.js';
+import { saveProject, deleteProject, moveToProject, targets, newChat, draftInProject } from './actions.js';
+import { TagField, TagFieldList } from './tags.js';
 
 export function ProjectDialog({ project, moveChat, onClose }) {
   const config = useStore((s) => s.config);
@@ -11,20 +12,22 @@ export function ProjectDialog({ project, moveChat, onClose }) {
   const [folder, setFolder] = useState(project?.folder || '');
   const [target, setTarget] = useState(project?.target || '');
   const [instructions, setInstructions] = useState(project?.instructions || '');
+  const [tags, setTags] = useState(project?.tags || []);
+  const tagMenu = useToggle();
   const [busy, setBusy] = useState(false);
   const all = targets(config);
   const save = async () => {
     if (!name.trim()) return;
     setBusy(true);
-    const saved = await saveProject(project?.id, { name: name.trim(), folder: folder.trim(), target, instructions });
+    const saved = await saveProject(project?.id, { name: name.trim(), folder: folder.trim(), target, instructions, tags });
     setBusy(false);
     if (!saved) return;
     onClose();
     if (moveChat) moveToProject(moveChat, saved.id);
-    else if (!project) store.set({ draftProject: saved.id });
+    else if (!project?.id) draftInProject(saved.id);
   };
   // The picker replaces this dialog; it comes back with what was typed, and the chosen folder when there is one.
-  const draft = () => ({ type: 'project', project: { ...(project || {}), name, folder, target, instructions }, moveChat });
+  const draft = () => ({ type: 'project', project: { ...(project || {}), name, folder, target, instructions, tags }, moveChat });
   const browse = () => store.set({ overlay: { type: 'files', mode: 'folder', start: folder, title: 'The project’s folder', back: draft(),
     onPick: (path) => store.set({ overlay: { ...draft(), project: { ...draft().project, folder: path } } }) } });
   return html`<${Dialog} onClose=${onClose} label=${project?.id ? 'Edit project' : 'New project'} width=${520}>
@@ -41,6 +44,8 @@ export function ProjectDialog({ project, moveChat, onClose }) {
           <option value="">Whatever is chosen on the home screen</option>
           ${all.map((t) => html`<option value=${t.value}>${t.kind === 'agent' ? `Agent · ${t.name}` : `${t.model.provider_name} · ${t.name}`}</option>`)}
         </select></div>
+      <div class="f"><label for="tag-field">Tags</label><${TagField} value=${tags} menu=${tagMenu} />
+        <small>New chats in this project start with them. The chats it already has don’t change.</small></div>
       <div class="f"><label for="pj-ins">Instructions</label>
         <textarea id="pj-ins" class="inp" rows="4" style="height: auto; padding: 8px 12px; resize: vertical" value=${instructions} onInput=${(e) => setInstructions(e.target.value)}
           placeholder="What every chat in this project should know."></textarea><small>Sent with each model reply, and to an agent when its session starts.</small></div>
@@ -51,7 +56,8 @@ export function ProjectDialog({ project, moveChat, onClose }) {
       <button class="btn btn-g" onClick=${onClose}>Cancel</button>
       <button class="btn btn-p" disabled=${busy || !name.trim()} onClick=${save}>${project?.id ? 'Save' : 'Create project'}</button>
     </div>
-  <//>`;
+  <//>
+  <${TagFieldList} value=${tags} onChange=${setTags} menu=${tagMenu} />`;
 }
 
 export function MoveDialog({ chat, onClose }) {

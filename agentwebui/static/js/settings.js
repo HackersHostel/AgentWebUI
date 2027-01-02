@@ -152,15 +152,16 @@ function Appearance() {
 const colorName = (color) => color[0].toUpperCase() + color.slice(1);
 
 function Tags() {
-  const { tags, chats } = useStore((s) => ({ tags: s.tags, chats: s.chats }));
+  const { tags, chats, projects } = useStore((s) => ({ tags: s.tags, chats: s.chats, projects: s.projects }));
   const [name, setName] = useState('');
   const [color, setColor] = useState(null); // null: the color used least
   const [editing, setEditing] = useState(null);
   const colors = useToggle();
   const next = color || nextColor(tags);
   const add = async () => { if (name.trim() && await saveTag(null, { name, color: next })) { setName(''); setColor(null); } };
-  const used = (tag) => chats.filter((c) => c.tags?.includes(tag.id)).length;
-  const count = (n) => `${n} chat${n === 1 ? '' : 's'}`;
+  const count = (list, tag, one) => { const n = list.filter((x) => x.tags?.includes(tag.id)).length; return n ? `${n} ${one}${n === 1 ? '' : 's'}` : ''; };
+  const used = (tag) => [count(chats, tag, 'chat'), count(projects, tag, 'project')].filter(Boolean);
+  const loses = (tag) => (used(tag).length ? `${used(tag).join(' and ')} will lose it. Nothing else about them changes.` : 'Nothing has it.');
   return html`<${Page} title="Tags" sub="Sort your chats your own way. A chat can have several tags, and every browser shows the same ones.">
     <form class="tag-add" onSubmit=${(e) => { e.preventDefault(); add(); }}>
       <label class="sr" for="tag-new">New tag name</label><input id="tag-new" class="inp" maxlength="40" autocomplete="off" placeholder="New tag name" value=${name} onInput=${(e) => setName(e.target.value)} />
@@ -172,10 +173,10 @@ function Tags() {
       ${TAG_COLORS.map((c) => html`<${MenuItem} key=${c} radio checked=${c === next} onClick=${() => setColor(c)}><span class="tag-choice"><${TagMark} color=${c} />${colorName(c)}</span><//>`)}<//>`}
     ${tags.length === 0 ? html`<div class="card empty-card">No tags yet. Add one here, or while you tag a chat: open its menu in the sidebar and pick Tags.</div>`
       : html`<div class="card">${tags.map((tag) => (editing === tag.id ? html`<${EditTag} key=${tag.id} tag=${tag} onClose=${() => setEditing(null)} />`
-        : html`<div key=${tag.id} class="tag-row"><${TagPill} tag=${tag} /><span style="flex: 1"></span><span class="meta">${count(used(tag))}</span>
+        : html`<div key=${tag.id} class="tag-row"><${TagPill} tag=${tag} /><span style="flex: 1"></span><span class="meta">${used(tag).join(' · ') || 'Not used'}</span>
           <button class="btn btn-g btn-sm" aria-label=${`Edit ${tag.name}`} onClick=${() => setEditing(tag.id)}>Edit</button>
           <button class="ib" aria-label=${`Delete ${tag.name}`} title="Delete" onClick=${() => confirm({ title: `Delete the tag ${tag.name}?`, danger: true, action: 'Delete tag',
-            body: used(tag) ? `${count(used(tag))} will lose it. The chats themselves stay.` : 'No chat has it.', onConfirm: () => deleteTag(tag.id) })}><${Icon} name="delete" size=${15} /></button></div>`))}</div>`}
+            body: loses(tag), onConfirm: () => deleteTag(tag.id) })}><${Icon} name="delete" size=${15} /></button></div>`))}</div>`}
   <//>`;
 }
 

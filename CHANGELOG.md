@@ -9,7 +9,8 @@ change settings or behavior, and its entry says how.
 ### Added
 
 - **Tags** for chats: a name and a color, several per chat. Set them in the chat's menu, which now also opens with a
-  right-click on the chat, and change them under **Settings › Tags**.
+  right-click on the chat, or next to the project when you start one, and change them under **Settings › Tags**. New
+  chats in a project start with the project's tags.
 - **Google Antigravity** as an agent (`AGENT_ANTIGRAVITY_COMMAND=agy acp`), with its logo and a setup note.
 - **Continue with another agent** in a chat's menu: a copy of the chat with the agent you pick, which gets the text of
   the conversation with your first message there, as a record that asks for nothing and approves nothing.

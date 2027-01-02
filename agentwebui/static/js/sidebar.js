@@ -81,9 +81,9 @@ export function Sidebar({ drawer = false }) {
 function ProjectRow({ project, open, count, onToggle, onNew }) {
   const menu = useToggle();
   return html`<div class=${cx('row-wrap', menu.open && 'menu-open')}>
-    <button class="nav" aria-expanded=${open} onClick=${onToggle} title=${project.folder || project.name}>
+    <button class="nav" aria-expanded=${open} onClick=${onToggle} title=${[project.folder || project.name, tagNames(project.tags)].filter(Boolean).join('\n')}>
       <${Icon} name="chevron-right" size=${14} class="chev" style=${open ? 'transform: rotate(90deg)' : ''} />
-      <${Icon} name="layers" size=${15} /><span class="t">${project.name}</span>${count > 0 && html`<span class="count">${count}</span>`}</button>
+      <${Icon} name="layers" size=${15} /><span class="t">${project.name}</span><${TagMarks} ids=${project.tags} />${count > 0 && html`<span class="count">${count}</span>`}</button>
     <button class="row-more" ref=${menu.ref} aria-label=${`Actions for ${project.name}`} aria-haspopup="menu" onClick=${menu.toggle}><${Icon} name="more" size=${14} /></button>
     ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Project actions" width=${210}>
       <${MenuItem} icon="new-chat" onClick=${onNew}>New chat in project<//>

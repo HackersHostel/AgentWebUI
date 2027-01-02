@@ -127,7 +127,7 @@ function App() {
     window.addEventListener('keydown', onKey);
     const online = () => { store.set({ offline: false }); loadChats(); };
     const offline = () => store.set({ offline: true });
-    const back = () => { if (store.get().signedIn && !document.hidden) { loadChats(); loadTags(); } }; // the open chat is read now
+    const back = () => { if (store.get().signedIn && !document.hidden) { loadChats(); loadProjects(); loadTags(); } }; // the open chat is read now
     document.addEventListener('visibilitychange', back);
     window.addEventListener('online', online);
     window.addEventListener('offline', offline);

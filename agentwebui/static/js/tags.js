@@ -1,8 +1,8 @@
 // Tags: the marks in the chat list, the names in the chat's header, and the list that sets them in a chat's menu.
 import { html, useState, useEffect, useLayoutEffect, useRef, store, useStore, cx, navigate } from './lib.js';
 import { Icon } from './icons.js';
-import { Menu, MenuItem, MenuSep } from './ui.js';
-import { saveTag, setTags } from './actions.js';
+import { Menu, MenuItem, MenuSep, useToggle } from './ui.js';
+import { saveTag, setTags, newChatTags } from './actions.js';
 
 // As TAG_COLORS in store.py. Each is a --tag-* color in tokens.css.
 export const TAG_COLORS = ['blue', 'green', 'orange', 'purple', 'red', 'teal', 'yellow', 'pink', 'gray'];
@@ -34,8 +34,10 @@ export function TagPills({ ids }) {
     ${more && html`<span class="meta" title=${more}>+${tags.length - 3}<span class="sr"> (${more})</span></span>`}</span>`;
 }
 
+const narrow = () => matchMedia('(max-width: 760px)').matches;
+
 // Find, tick or create tags. It stays open, so you can pick several. Enter takes the first match, or creates the tag.
-export function TagPicker({ value, onChange, typing = true }) {
+export function TagPicker({ value, onChange, typing = !narrow() }) {
   const tags = useStore((s) => s.tags);
   const [text, setText] = useState('');
   const input = useRef(null);
@@ -74,24 +76,44 @@ export function TagPicker({ value, onChange, typing = true }) {
     ${isNew && html`<button class=${cx('mi', !shown.length && 'hot')} role="menuitem" onClick=${create}><${Icon} name="plus" /><span class="t">Create “${name}”</span><${TagMark} color=${nextColor(tags)} /></button>`}`;
 }
 
-// The list for one chat, with the ways to clear it and to change the tags themselves.
-function ChatTags({ chat, typing, onBack }) {
-  const any = useStore((s) => s.tags).some((t) => chat.tags?.includes(t.id));
+// The list with the ways to clear it and to change the tags themselves.
+function TagList({ value, onChange, onClear, typing, onBack }) {
+  const any = useStore((s) => s.tags).some((t) => value.includes(t.id));
   const back = useRef(null);
   useEffect(() => { back.current?.focus({ preventScroll: true }); }, []);
   return html`${onBack && html`<button ref=${back} class="mi tag-back" role="menuitem" onClick=${onBack}><${Icon} name="chevron-left" />Tags</button>`}
-    <${TagPicker} value=${chat.tags || []} typing=${typing} onChange=${(tags) => setTags(chat.id, tags)} />
+    <${TagPicker} value=${value} typing=${typing} onChange=${onChange} />
     <${MenuSep} />
-    ${any && html`<${MenuItem} icon="close" onClick=${() => setTags(chat.id, [], { undo: true })}>Remove all tags<//>`}
+    ${any && html`<${MenuItem} icon="close" onClick=${onClear}>Remove all tags<//>`}
     <${MenuItem} icon="settings" onClick=${() => { store.set({ drawer: false }); navigate('#/settings/tags'); }}>Manage tags…<//>`;
 }
+const ChatTags = ({ chat, ...list }) => html`<${TagList} ...${list} value=${chat.tags || []} onChange=${(tags) => setTags(chat.id, tags)} onClear=${() => setTags(chat.id, [], { undo: true })} />`;
+
+// The tags a new chat will get, next to its project on the home screen.
+export function NewChatTags() {
+  const { tags, draftTags, draftProject, projects } = useStore((s) => ({ tags: s.tags, draftTags: s.draftTags, draftProject: s.draftProject, projects: s.projects }));
+  const menu = useToggle();
+  const ids = newChatTags({ draftTags, draftProject, projects });
+  const picked = tagsOf(ids, tags);
+  const names = picked.map((t) => t.name).join(', ');
+  const change = (next) => store.set({ draftTags: next });
+  return html`<button class=${cx('chip', picked.length && 'on')} ref=${menu.ref} aria-haspopup="menu" aria-expanded=${menu.open} aria-label=${names ? `Tags: ${names}` : 'Tags'}
+      title=${names || 'Tags for this chat'} onClick=${menu.toggle}>
+      ${picked.length ? html`<span class="tag-marks">${picked.slice(0, 3).map((t) => html`<${TagMark} key=${t.id} color=${t.color} />`)}</span>` : html`<${Icon} name="tag" size=${14} />`}
+      <span class="t">${picked.length === 1 ? names : picked.length ? `${picked.length} tags` : 'Tags'}</span></button>
+    ${menu.open && html`<${Menu} anchor=${menu.ref} onClose=${menu.close} label="Tags" width=${230}><${TagList} value=${ids} onChange=${change} onClear=${() => change([])} /><//>`}`;
+}
+
+// The tags of something in a dialog. The list is drawn by the dialog itself, outside its box: see `TagFieldList`.
+export const TagField = ({ value, menu }) => html`<div class="tag-field">${tagsOf(value, useStore((s) => s.tags)).map((t) => html`<${TagPill} key=${t.id} tag=${t} />`)}
+  <button id="tag-field" type="button" class="btn btn-sm" ref=${menu.ref} aria-haspopup="menu" aria-expanded=${menu.open} onClick=${menu.toggle}><${Icon} name="tag" size=${14} />${value.length ? 'Change' : 'Add tags'}</button></div>`;
+export const TagFieldList = ({ value, onChange, menu }) => menu.open && html`<${Menu} anchor=${menu.ref} onClose=${() => { menu.close(); menu.ref.current?.focus(); }} label="Tags" width=${230}><${TagPicker} value=${value} onChange=${onChange} /><//>`;
 
 // The Tags item of a chat's menu, and the list it opens beside the menu: on a click, with →, or when you rest on it.
 function TagsItem({ chat, onPage }) {
   const [open, setOpen] = useState(''); // 'hover', or 'click': then you can type in it at once
   const item = useRef(null), timer = useRef(0);
   const later = (fn, ms) => { clearTimeout(timer.current); timer.current = setTimeout(fn, ms); };
-  const narrow = () => matchMedia('(max-width: 760px)').matches;
   const count = tagsOf(chat.tags, useStore((s) => s.tags)).length;
   useEffect(() => () => clearTimeout(timer.current), []);
   useLayoutEffect(() => {

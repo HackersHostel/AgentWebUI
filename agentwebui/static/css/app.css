@@ -56,6 +56,7 @@
 .crumbs { container-type: inline-size; }
 @container (max-width: 480px) { .tag-pills .tag { padding: 0 6px; flex: none; } .tag-pills .tag .t { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); } }
 .tag-pills { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.tag-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tag-list { max-height: 264px; overflow-y: auto; }
 .tag-list .cb { width: 16px; height: 16px; border-radius: 4px; }
 .tag-list .cb .i { color: var(--on-ac); }
@@ -124,7 +125,11 @@
 .composer.big .composer-bar { padding: 8px 10px 10px 12px; }
 .composer .attach { border: 1px solid var(--line-2); border-radius: 999px; width: 30px; height: 30px; }
 .composer.big .attach { width: 32px; height: 32px; }
-.composer.big .chip { height: 32px; font-size: 12.5px; padding: 0 12px; }
+.composer.big .chip { height: 32px; font-size: 12.5px; padding: 0 12px; min-width: 0; }
+.composer.big .chip .t { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.composer-bar .gap { flex: 1; }
+/* a phone has no room for the project, the tags and the model on one line */
+@media (max-width: 480px) { .composer.big .composer-bar:has(.breaks) { flex-wrap: wrap; } .composer-bar .breaks { flex-basis: 100%; } .breaks ~ .target-btn { margin-right: auto; } }
 .target-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--tx-2); font: inherit; font-size: 13px; cursor: pointer; min-width: 0; max-width: 260px; }
 .target-btn:hover { background: var(--bg-hover); color: var(--tx); }
 .target-btn .tdot { width: 16px; height: 16px; border-radius: 5px; flex: none; }

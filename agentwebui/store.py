@@ -70,6 +70,11 @@ CREATE TABLE IF NOT EXISTS chat_tags (
     tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
     PRIMARY KEY (chat_id, tag_id)
 );
+CREATE TABLE IF NOT EXISTS project_tags (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (project_id, tag_id)
+);
 CREATE TABLE IF NOT EXISTS tasks (
     chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -96,6 +101,7 @@ CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat_id, id);
 CREATE INDEX IF NOT EXISTS chats_updated ON chats (updated_at DESC);
 CREATE INDEX IF NOT EXISTS files_chat ON files (chat_id);
 CREATE INDEX IF NOT EXISTS chat_tags_tag ON chat_tags (tag_id);
+CREATE INDEX IF NOT EXISTS project_tags_tag ON project_tags (tag_id);
 """
 
 # Columns added after the first release, so an existing chats.db gains them on start.
@@ -444,11 +450,12 @@ class Store:
 
     # --- projects ---
     def list_projects(self) -> list[dict[str, Any]]:
-        return [_project(row) for row in self.db.execute("SELECT * FROM projects ORDER BY name COLLATE NOCASE")]
+        rows = self.db.execute("SELECT * FROM projects ORDER BY name COLLATE NOCASE").fetchall()
+        return [{**_project(row), "tags": self.project_tags(row["id"])} for row in rows]
 
     def get_project(self, project_id: str) -> dict[str, Any] | None:
         row = self.db.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-        return _project(row) if row else None
+        return {**_project(row), "tags": self.project_tags(project_id)} if row else None
 
     def save_project(self, project_id: str | None, **fields: Any) -> dict[str, Any]:
         now = time.time()
@@ -490,13 +497,26 @@ class Store:
         return self.db.execute("DELETE FROM tags WHERE id = ?", (tag_id,)).rowcount > 0
 
     def chat_tags(self, chat_id: str) -> list[str]:
-        return [row["tag_id"] for row in self.db.execute("SELECT tag_id FROM chat_tags WHERE chat_id = ? ORDER BY rowid",
-                                                         (chat_id,))]
+        return self._tags_of("chat", chat_id)
 
     def set_chat_tags(self, chat_id: str, tags: list[str]) -> None:
+        self._set_tags("chat", chat_id, tags)
+
+    def project_tags(self, project_id: str) -> list[str]:
+        return self._tags_of("project", project_id)
+
+    def set_project_tags(self, project_id: str, tags: list[str]) -> None:
+        self._set_tags("project", project_id, tags)
+
+    def _tags_of(self, kind: str, owner: str) -> list[str]:
+        return [row["tag_id"] for row in self.db.execute(
+            f"SELECT tag_id FROM {kind}_tags WHERE {kind}_id = ? ORDER BY rowid", (owner,))]
+
+    def _set_tags(self, kind: str, owner: str, tags: list[str]) -> None:
         with self._together():
-            self.db.execute("DELETE FROM chat_tags WHERE chat_id = ?", (chat_id,))
-            self.db.executemany("INSERT INTO chat_tags (chat_id, tag_id) VALUES (?, ?)", [(chat_id, tag) for tag in tags])
+            self.db.execute(f"DELETE FROM {kind}_tags WHERE {kind}_id = ?", (owner,))
+            self.db.executemany(f"INSERT INTO {kind}_tags ({kind}_id, tag_id) VALUES (?, ?)",
+                                [(owner, tag) for tag in tags])
 
     @contextmanager
     def _together(self) -> Iterator[None]:
