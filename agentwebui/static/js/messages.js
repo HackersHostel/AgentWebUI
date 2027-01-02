@@ -7,7 +7,7 @@ import { Dialog, Menu, MenuItem, MenuSep, useToggle } from './ui.js';
 import { parse, highlight } from './markdown.js';
 import { Choices } from './choices.js';
 import { ReadAloud, canSpeak } from './voice.js';
-import { answer, retry, describeTarget, openPicker, switchModel, send, showVersion } from './actions.js';
+import { answer, retry, describeTarget, openPicker, switchModel, send, showVersion, startWith } from './actions.js';
 
 // A path an agent names, as a URL the server serves from the chat's folder.
 export const localUrl = (chat, path, download) => `api/chats/${chat.id}/local?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`;
@@ -218,6 +218,7 @@ function Code({ lang, code, canSave, chat, name }) {
       <span style="display: flex; gap: 2px">
         ${previewable && html`<button class="btn" aria-pressed=${preview} onClick=${() => setPreview(!preview)}><${Icon} name=${preview ? 'workspace' : 'eye'} />${preview ? 'Code' : 'Preview'}</button>`}
         ${canSave && html`<button class="btn hide-sm" onClick=${() => store.set({ overlay: { type: 'save', content: code, name: name || `snippet.${extFor(lang)}`, folder: chat?.cwd } })}><${Icon} name="save" />Save to workspace</button>`}
+        <button class="btn" onClick=${() => startWith(code, chat)} aria-label="Start a new chat with this" title="Start a new chat with this"><${Icon} name="agent" /></button>
         <button class="btn" onClick=${() => saveFile(name || `snippet.${extFor(lang)}`, code)} aria-label="Download"><${Icon} name="download" /></button>
         <button class="btn" onClick=${() => copyText(code)}><${Icon} name="copy" />Copy</button>
       </span></div>
