@@ -10,7 +10,7 @@ import pytest
 from agentwebui import acp
 from agentwebui.acp import Session
 from agentwebui.config import load
-from agentwebui.server import AGENTS
+from agentwebui.server import AGENTS, STORE
 
 from .conftest import events
 
@@ -110,6 +110,25 @@ async def test_a_suggestion_stays_when_the_agent_stops_or_the_server_restarts(se
     assert await shown(client) == [""] * 2
     await client.close()
     assert await shown(await client_for(settings)) == [""] * 2
+
+
+async def test_a_late_suggestion_is_dropped_when_another_server_went_on(settings_for, client_for, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "echo")
+    monkeypatch.setenv("FAKE_SUGGEST", "run the tests")
+    first, second = await client_for(on(settings_for())), await client_for(on(settings_for()))
+    chat = await start(first)
+    await first.get(f"{chat}/suggestion")
+
+    async def shown() -> list[str]:
+        return [(await (await client.get(chat)).json())["agent"]["suggestion"] for client in (first, second)]
+
+    assert await shown() == ["run the tests"] * 2
+    monkeypatch.setenv("FAKE_SUGGEST", "")
+    await events(await second.post(f"{chat}/messages", json={"text": "something else"}))
+    assert await shown() == [""] * 2
+    session = second.app[STORE].get_chat(chat.split("/")[-1])["session_id"]
+    first.app[AGENTS].get("fake").on_suggestion("fake", session, "for the reply before")
+    assert await shown() == [""] * 2
 
 
 async def test_a_saved_suggestion_is_hidden_when_the_setting_is_turned_off(settings_for, client_for, monkeypatch):

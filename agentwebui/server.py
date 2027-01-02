@@ -912,7 +912,8 @@ def _agent_suggestion(app: web.Application, agent: str, session_id: str, text: s
     """Saved with the chat, so it is still there when the agent has stopped or the server restarted."""
     for store in (app[STORE], app[TEMP]):
         for chat in store.session_chats(agent, session_id):
-            store.update_chat(chat["id"], touch=False, suggestion=text)
+            if chat["server"] == store.server:  # no other server has gone on with the chat since
+                store.update_chat(chat["id"], touch=False, suggestion=text)
 
 
 def _attachments(app: web.Application, raw: Any) -> list[dict[str, Any]]:
